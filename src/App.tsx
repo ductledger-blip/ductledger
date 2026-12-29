@@ -39,6 +39,7 @@ import { RegionalFields } from "./RegionalFields";
 import { accountKey, accountId } from "./account";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudBackups } from "./cloud";
+import { useAutoSync } from "./useAutoSync";
 import { CloudProjects } from "./CloudProjects";
 import { allocateIds, runSettings } from "./runSettings";
 import { SymbolSearch } from "./SymbolSearch";
@@ -176,6 +177,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     ),
     [pairs, Pairs] = useState<string[]>([]),
     [listFilter, setFilter] = useState("");
+  const sync = useAutoSync(cloud, p?.id);
   const undoStack = useRef<Project[]>([]),
     redoStack = useRef<Project[]>([]),
     upload = useRef<HTMLInputElement>(null),
@@ -208,13 +210,15 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
         .then(List)
         .catch((e) => E(String(e)));
   }
-  function persist(next: Project, requireExisting = true) {
+  function persist(next: Project, requireExisting = true, edited = true) {
     const no = ++serial.current;
     Saved("Saving…");
     setP(next);
     saveQueue.current = saveQueue.current
       .then(async () => {
-        await save(next, requireExisting);
+        const enqueue = !!cloud && edited;
+        await save(next, requireExisting, enqueue);
+        if (enqueue) sync.queue();
         if (no === serial.current) Saved("Saved locally");
       })
       .catch((e) => {
@@ -223,7 +227,11 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
       });
     localStorage.setItem(accountKey("dl-active"), next.id);
   }
-  function activate(next: Project, stored = false, existing = false) {
+  function activate(
+    next: Project,
+    mode: "open" | "create" | "edit" | "local" = "create",
+    stored = false,
+  ) {
     const rr = stored
       ? (next.revs.find(
           (x) => x.id === localStorage.getItem(accountKey("dl-rev")),
@@ -249,11 +257,25 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     toolSet("Select");
     undoStack.current = [];
     redoStack.current = [];
-    persist(next, existing);
+    if (mode === "open") {
+      // Viewing an existing project must never write a stale copy back.
+      serial.current++;
+      setP(next);
+      Saved("Saved locally");
+      localStorage.setItem(accountKey("dl-active"), next.id);
+    } else {
+      persist(next, mode === "edit", mode !== "local");
+    }
     close();
   }
   useEffect(() => {
     let live = true;
+    const waiting = setTimeout(() => {
+      if (live)
+        LE(
+          "Still opening your workspace. If an older DuctLedger tab is open, close it to finish the update.",
+        );
+    }, 5000);
     (async () => {
       try {
         const link = new URLSearchParams(location.search),
@@ -267,7 +289,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
           : savedProject || newProject("My first tender", "");
 
         if (live) {
-          activate(next, !demo, !!savedProject);
+          activate(next, savedProject ? "open" : "local", !demo);
           if (demo) {
             const url = new URL(location.href);
             url.searchParams.delete("sample");
@@ -288,9 +310,12 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
         }
       } catch (e) {
         if (live) LE(String(e));
+      } finally {
+        clearTimeout(waiting);
       }
     })();
     return () => {
+      clearTimeout(waiting);
       live = false;
     };
   }, []);
@@ -470,7 +495,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     );
     np.revs.push(nr);
     Pending(null);
-    activate(np, false, true);
+    activate(np, "edit");
     notify("Revision created · review carried measurements");
   }
   setProjectRegion(p?.regionalSettings);
@@ -1007,9 +1032,18 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
         )}
       </main>
       <footer>
-        <span>
-          <HardDrive size={14} />
-          {saved}
+        <span aria-live="polite">
+          {cloud ? <Cloud size={14} /> : <HardDrive size={14} />}
+          {cloud && saved === "Saved locally" ? (
+            <button
+              onClick={() => open("cloud")}
+              title={sync.problem || "Cloud backups"}
+            >
+              {sync.status}
+            </button>
+          ) : (
+            saved
+          )}
         </span>
         <span>
           <button onClick={() => open("region")}>
@@ -1088,6 +1122,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
       {dialog === "cloud" && cloud && (
         <CloudProjects
           cloud={cloud}
+          sync={sync}
           project={p}
           close={close}
           restore={(copy) => {
@@ -1098,7 +1133,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
             for (const key of ["project", "revision", "item"])
               url.searchParams.delete(key);
             history.replaceState(null, "", url);
-            activate(copy);
+            activate(copy, "local");
             notify("Cloud backup opened as a new project.");
           }}
         />
@@ -1115,7 +1150,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
           )}
           <div className="projectlist">
             {list.map((v) => (
-              <button key={v.id} onClick={() => activate(v, false, true)}>
+              <button key={v.id} onClick={() => activate(v, "open")}>
                 <FolderOpen />
                 <div>
                   <b>{v.name}</b>
@@ -1137,7 +1172,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
               className="secondary"
               onClick={async () => {
                 try {
-                  activate(await sampleTender());
+                  activate(await sampleTender(), "local");
                   notify("Sample tender opened");
                 } catch (e) {
                   E(String(e));
@@ -1189,8 +1224,8 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
         >
           <p>
             Delete <strong>{p.name}</strong> and all its drawings, revisions and
-            measurements from this browser? This cannot be undone. Cloud backups
-            will be kept.
+            measurements from this browser? This cannot be undone. Pending edits
+            may not upload. Existing cloud backups will be kept.
           </p>
           <div className="formactions">
             <button
@@ -1211,14 +1246,14 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
                     (v) => v.id !== p.id,
                   );
                   await deleteProject(p.id);
+                  sync.queue();
                   const url = new URL(location.href);
                   for (const key of ["project", "revision", "item"])
                     url.searchParams.delete(key);
                   history.replaceState(null, "", url);
                   activate(
                     remaining[0] ?? newProject("My first tender", ""),
-                    false,
-                    remaining.length > 0,
+                    remaining.length ? "open" : "local",
                   );
                   notify("Project deleted");
                 } catch (e) {

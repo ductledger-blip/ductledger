@@ -1,5 +1,8 @@
 // Opt-in integration test using only disposable accounts and the sample tender.
+import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
+import { openProjects } from "../src/projectStore";
+import { syncChanges } from "../src/sync";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
@@ -91,6 +94,43 @@ try {
   console.log(
     "Same account on a new session restored both PDFs and all project data",
   );
+  const first = openProjects("device-one");
+  const second = openProjects("device-two");
+  await first.save(p, false, true);
+  await second.save({ ...p, location: "Device two" }, false, true);
+  assert.equal((await syncChanges(first, a.store)).problem, "");
+  assert.equal((await syncChanges(second, fresh)).problem, "");
+  const initialKey = (await first.records())[0].key!;
+  const secondKey = (await second.records())[0].key!;
+  assert.notEqual(initialKey, secondKey);
+  const edited = { ...p, location: "First device edited" };
+  await first.save(edited, true, true);
+  // Simulate a closed tab between successful upload and local acknowledgement.
+  const ticket = (await first.readPending(p.id))!.ticket;
+  const latest = await a.store.upload(edited, ticket);
+  assert.deepEqual(await syncChanges(first, a.store), {
+    problem: "",
+    retry: false,
+  });
+  const copies = (await fresh.list()).items;
+  assert.deepEqual(
+    copies.map((c) => c.key).sort(),
+    [latest, secondKey, key].sort(),
+  );
+  assert.ok(copies.every((c) => c.name === p.name));
+  assert.deepEqual(
+    await fresh.download(latest),
+    JSON.parse(JSON.stringify(edited)),
+  );
+  assert.deepEqual(
+    await a.store.download(secondKey),
+    JSON.parse(JSON.stringify({ ...p, location: "Device two" })),
+  );
+  console.log(
+    "Autosync recovered after interruption and kept the manual and second device copies",
+  );
+  await a.store.remove(latest);
+  await fresh.remove(secondKey);
   const path = a.id + "/" + key;
   for (const client of [b.client, connect()]) {
     const other = client.storage.from(bucket);

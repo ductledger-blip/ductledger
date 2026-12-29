@@ -267,7 +267,7 @@ export default function Auth() {
       <p>
         {returnToPlans
           ? "Sign in to return to your selected plan."
-          : "Access your HVAC takeoff workspace. Projects save locally. You can also keep private cloud backups."}
+          : "Project edits save in this browser and sync automatically to private Supabase storage. You can pause sync in Cloud backups."}
       </p>
       <form
         onSubmit={async (e) => {

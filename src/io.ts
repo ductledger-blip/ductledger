@@ -1,7 +1,7 @@
 import { validSettings } from "./region";
 import { accountId } from "./account";
 import { validMeasurement } from "./geometry";
-import { openDB } from "idb";
+import { openProjects } from "./projectStore";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
@@ -14,37 +14,10 @@ import {
   type Rev,
 } from "./model";
 GlobalWorkerOptions.workerSrc = worker;
-const db = openDB(
+export const projects = openProjects(
   accountId ? "ductledger-user-" + accountId : "ductledger-local-v1",
-  1,
-  {
-    upgrade(db) {
-      db.createObjectStore("projects", { keyPath: "id" });
-    },
-  },
 );
-export async function save(p: Project, requireExisting = false) {
-  const tx = (await db).transaction("projects", "readwrite"),
-    stored = (await tx.store.get(p.id)) as Project | undefined;
-  if (requireExisting && !stored)
-    throw Error("This project was deleted. Open another project to continue.");
-  for (const baseline of stored?.revs.filter((v) => v.frozen) ?? []) {
-    const candidate = p.revs.find((v) => v.id === baseline.id);
-    if (JSON.stringify(candidate) !== JSON.stringify(baseline)) {
-      throw Error(
-        "The approved revision on this device has changed. Reopen the saved project before editing.",
-      );
-    }
-  }
-  await tx.store.put(p);
-  await tx.done;
-}
-export const deleteProject = async (id: string) =>
-  (await db).delete("projects", id);
-export const getProject = async (id: string): Promise<Project | undefined> =>
-  (await db).get("projects", id);
-export const allProjects = async (): Promise<Project[]> =>
-  (await db).getAll("projects");
+export const { save, deleteProject, getProject, allProjects } = projects;
 export function download(
   data: Blob | ArrayBuffer | string,
   name: string,

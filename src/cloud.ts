@@ -6,21 +6,29 @@ const maxCompressed = 50_000_000;
 const maxExpanded = 256_000_000;
 const pageSize = 50;
 
+export class BackupLimitError extends Error {}
+export const isAutomatic = (key: string) => key.startsWith("auto_");
+
 // Each upload is immutable. A second device can never silently replace a copy.
 // An encoded label lets the list show Unicode names without fetching PDFs.
-function fileName(name: string) {
+function fileName(name: string, ticket?: string) {
   const label = Array.from(name).slice(0, 85).join("");
   const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(label)))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
-  return crypto.randomUUID() + "_" + encoded + ".gz";
+  const id = ticket ? "auto_" + ticket : crypto.randomUUID();
+  return id + "_" + encoded + ".gz";
 }
 
 function displayName(name: string) {
   try {
     const bytes = atob(
-      name.slice(37, -3).replaceAll("-", "+").replaceAll("_", "/"),
+      name
+        .replace(/^auto_/, "")
+        .slice(37, -3)
+        .replaceAll("-", "+")
+        .replaceAll("_", "/"),
     );
     return (
       new TextDecoder().decode(
@@ -60,26 +68,35 @@ export function cloudBackups(client: SupabaseClient, userId: string) {
       };
     },
 
-    async upload(project: Project) {
+    async upload(project: Project, ticket?: string) {
       const raw = new Blob([JSON.stringify(project)]);
       if (raw.size > maxExpanded)
-        throw Error(
+        throw new BackupLimitError(
           "This project exceeds the 256 MB unpacked limit. Use a local backup.",
         );
       const compressed = await new Response(
         raw.stream().pipeThrough(new CompressionStream("gzip")),
       ).arrayBuffer();
       if (compressed.byteLength > maxCompressed)
-        throw Error(
+        throw new BackupLimitError(
           "This backup exceeds 50 MB compressed. Use a local backup.",
         );
-      const key = fileName(project.name);
+      const key = fileName(project.name, ticket);
       const { error } = await files.upload(path(key), compressed, {
         contentType: "application/gzip",
         cacheControl: "0",
         upsert: false,
       });
-      if (error) throw error;
+      if (error) {
+        // The tab may have closed after Storage accepted this exact ticket.
+        // Confirm the contents before treating a duplicate as a success.
+        if (!ticket || (error.statusCode !== "409" && error.status !== 409))
+          throw error;
+        if (
+          JSON.stringify(await this.download(key)) !== JSON.stringify(project)
+        )
+          throw error;
+      }
       return key;
     },
 
@@ -105,10 +122,11 @@ export function cloudBackups(client: SupabaseClient, userId: string) {
       return new Response(limited).json();
     },
 
-    async remove(key: string) {
+    async remove(key: string, allowMissing = false) {
       const { data, error } = await files.remove([path(key)]);
       if (error) throw error;
-      if (!data.length) throw Error("Backup not found. Refresh the list.");
+      if (!data.length && !allowMissing)
+        throw Error("Backup not found. Refresh the list.");
     },
   };
 }

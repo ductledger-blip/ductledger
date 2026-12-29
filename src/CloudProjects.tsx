@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { CloudUpload, RefreshCw, Trash2 } from "lucide-react";
-import type { BackupItem, CloudBackups } from "./cloud";
+import { isAutomatic, type BackupItem, type CloudBackups } from "./cloud";
+import type { AutoSync } from "./useAutoSync";
 import type { Project } from "./model";
 import { validateProject } from "./io";
 import { Modal } from "./ui";
 
 type Props = {
   cloud: CloudBackups;
+  sync?: AutoSync;
   project: Project;
   restore: (copy: Project) => void;
   close: () => void;
 };
 
 function details(item: BackupItem) {
-  const date = item.created ? new Date(item.created).toLocaleString() : "Date unavailable";
+  const date = item.created
+    ? new Date(item.created).toLocaleString()
+    : "Date unavailable";
   return (
+    (isAutomatic(item.key) ? "Automatic · " : "Manual · ") +
     date +
     " · " +
     (item.bytes >= 1e6
@@ -23,7 +28,7 @@ function details(item: BackupItem) {
   );
 }
 
-export function CloudProjects({ cloud, project, restore, close }: Props) {
+export function CloudProjects({ cloud, project, restore, close, sync }: Props) {
   const [items, setItems] = useState<BackupItem[]>([]);
   const [more, setMore] = useState(false);
   const [removing, setRemoving] = useState<BackupItem | null>(null);
@@ -32,6 +37,7 @@ export function CloudProjects({ cloud, project, restore, close }: Props) {
   const [error, setError] = useState("");
   const mounted = useRef(true);
   const busy = Boolean(pending);
+  const listedKeys = useRef(sync?.keys);
 
   async function load(offset = 0) {
     const page = await cloud.list(offset);
@@ -68,10 +74,19 @@ export function CloudProjects({ cloud, project, restore, close }: Props) {
     };
   }, [cloud]);
 
+  useEffect(() => {
+    if (busy || removing || sync?.busy || listedKeys.current === sync?.keys)
+      return;
+    listedKeys.current = sync?.keys;
+    void refresh();
+  }, [busy, removing, sync?.busy, sync?.keys]);
+
   async function saveCopy() {
     await run("Saving to cloud…", async () => {
       await cloud.upload(project);
-      setMessage("Backup saved. Save again after making changes.");
+      setMessage(
+        "Backup saved. This manual copy will stay until you delete it.",
+      );
       try {
         await load();
       } catch {
@@ -87,11 +102,36 @@ export function CloudProjects({ cloud, project, restore, close }: Props) {
       <section className="cloud-projects">
         <div className="cloud-source">
           <strong>{project.name}</strong>
-          <p>
-            Save a private copy of this project, including PDF drawings,
-            measurements, rates and revisions. Changes stay on this device until
-            you save another copy.
-          </p>
+          {sync && (
+            <>
+              <div className="cloud-heading">
+                <b aria-live="polite">{sync.status}</b>
+                <button className="secondary" onClick={sync.toggle}>
+                  {sync.paused ? "Resume auto-sync" : "Pause auto-sync"}
+                </button>
+              </div>
+              <p>
+                {sync.paused
+                  ? "New edits stay in this browser until you resume. Any upload already in progress may finish."
+                  : "After you edit a project, DuctLedger updates its private Supabase copy, including drawings, measurements, rates and revisions. Offline edits upload when you reconnect."}
+              </p>
+              {sync.problem && (
+                <div className="actionrow wrap">
+                  <p className="issue" role="alert">
+                    {sync.problem}
+                  </p>
+                  <button
+                    className="secondary"
+                    disabled={sync.busy}
+                    onClick={sync.retry}
+                  >
+                    Retry sync
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <p>Save a separate manual backup to keep this version.</p>
           <button
             className="primary"
             disabled={busy || !!removing}
@@ -120,7 +160,9 @@ export function CloudProjects({ cloud, project, restore, close }: Props) {
             {error}
           </p>
         )}
-        {!busy && !error && !more && !items.length && <p>No cloud backups yet.</p>}
+        {!busy && !error && !more && !items.length && (
+          <p>No cloud backups yet.</p>
+        )}
         <ul aria-label="Saved cloud backups">
           {items.map((item) => (
             <li key={item.key}>
@@ -148,6 +190,8 @@ export function CloudProjects({ cloud, project, restore, close }: Props) {
                       onClick={() =>
                         run("Deleting backup…", async () => {
                           await cloud.remove(item.key);
+                          if (isAutomatic(item.key))
+                            await sync?.removed(item.key);
                           setItems((old) =>
                             old.filter((row) => row.key !== item.key),
                           );

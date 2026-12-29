@@ -4,7 +4,7 @@ A local-first HVAC takeoff and variation-pricing workspace for a single estimato
 
 ## Accounts and saved projects
 
-DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. Users can save individual projects to private Supabase Storage.
+DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. New projects and edits sync automatically to private Supabase Storage.
 
 If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
 
@@ -68,11 +68,15 @@ The editor distinguishes m, m² and pc. Choose the commercial pricing unit delib
 
 **Populate client BOQ** reads a simple XLSX workbook, maps code and quantity columns and previews each destination cell. Confirming downloads a separate copy. Formula targets, duplicate or absent matches, merged targets and unsupported advanced workbook features block that write. The generated-workbook export remains available.
 
-Projects and PDF bytes are stored in IndexedDB. **Projects → Back up project** downloads a self-contained `.ductledger` file. **Restore backup** validates it before saving. If the project already exists, restoration makes a separate copy. For a cloud copy, open **Projects → Cloud backups → Save to cloud**. This includes the original PDFs and all revisions. Each save creates a new backup. Sign in to the same account on another device and choose **Restore** to open a new local copy. Further edits save locally until the next manual backup. Delete cloud copies separately before removing your account.
+Projects and PDF bytes are stored in IndexedDB. **Projects → Back up project** downloads a self-contained `.ductledger` file. **Restore backup** validates it before saving. If the project already exists, restoration makes a separate copy.
+
+Automatic sync is on by default for the current Supabase account. Each edit saves locally with a pending upload in the same IndexedDB transaction. The workspace batches rapid edits for about two seconds, with a maximum wait of twelve seconds before starting a batch. Offline and interrupted changes retry on reconnect or when the workspace next opens. Check for **Synced to cloud** before clearing browser data. Opening an old project alone does not upload it.
+
+**Projects → Cloud backups** lets you pause or resume sync for this account in this browser. Each project has a separate automatic copy per browser. The app uploads all PDFs and revisions before removing its previous automatic copy. **Save to cloud** keeps a separate manual snapshot. Sign in on another device and choose **Restore** to open a new local copy. Copies do not merge across devices. Delete cloud backups separately before removing your account.
 
 The private `ductledger-drawings` bucket accepts gzip backups up to 50 MB. The app also limits unpacked files to 256 MB. Storage policies check the authenticated user ID against both the folder and the file owner. Updates are disabled. The policy definitions are in `supabase/migrations`.
 
-The opt-in command `node --import tsx scripts/check-storage.ts` tests upload and restore with the sample PDFs. It creates two temporary accounts on the connected project, checks account isolation and removes the test data.
+The opt-in command `node --import tsx scripts/check-storage.ts` tests upload, restore, interrupted sync and separate device copies with the sample PDFs. It creates two temporary accounts on the connected project, checks account isolation and removes the test data.
 
 ## Included files
 
@@ -85,7 +89,7 @@ The opt-in command `node --import tsx scripts/check-storage.ts` tests upload and
 
 React and TypeScript provide the workspace. PDF.js renders original pages beneath the SVG measurement layer. Geometry is stored in unrotated scale-1 page coordinates with a top-left origin. ExcelJS reads and writes the supported workbooks.
 
-`src/model.ts` contains the shared quantity, pricing, comparison, sheet-pairing and aggregation functions. `src/io.ts` handles IndexedDB, PDFs and backup validation. `src/books.ts` implements workbook import and export. The sample geometry and rates are in `src/sampleLayout.ts`.
+`src/model.ts` contains the shared quantity, pricing, comparison, sheet-pairing and aggregation functions. `src/projectStore.ts` handles IndexedDB. `src/io.ts` handles PDFs and backup validation. `src/books.ts` implements workbook import and export. The sample geometry and rates are in `src/sampleLayout.ts`.
 
 Run `npm test` for the acceptance, PDF rendering, account and workspace tests. The checkout test uses a mock. The separate `node scripts/check-supabase.mjs` integration check creates and deletes a temporary account on the linked Supabase project. It runs only when email confirmation is disabled. Run `npm run samples` to regenerate the sample rate sheets and client workbook.
 

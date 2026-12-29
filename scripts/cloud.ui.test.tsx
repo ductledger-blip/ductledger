@@ -35,10 +35,10 @@ vi.mock("pdfjs-dist", () => ({
   }),
 }));
 afterEach(cleanup);
+const owner = crypto.randomUUID();
+bindAccount(owner);
 
 test("cloud restore keeps the working copy, frozen sheets and PDFs, and deletion needs confirmation", async () => {
-  const owner = crypto.randomUUID();
-  bindAccount(owner);
   const project = newProject("QA building", "Lahore");
   project.documents.A = readFileSync(
     "public/samples/ductledger-rev-a.pdf",
@@ -146,4 +146,91 @@ test("invalid object paths never reach storage", async () => {
     "Invalid backup name",
   );
   expect(download).not.toHaveBeenCalled();
+});
+
+test("edits upload automatically, survive an offline reload, and respect pause and resume", async () => {
+  const p = newProject("Automatic upload", "Karachi");
+  await save(p);
+  localStorage.setItem(accountKey("dl-active"), p.id);
+  const objects = new Map<string, ArrayBuffer>();
+  const api = {
+    list: async () => ({
+      data: [...objects].map(([path]) => ({
+        name: path.split("/")[1],
+        created_at: new Date().toISOString(),
+      })),
+    }),
+    upload: vi.fn(async (path: string, data: ArrayBuffer) => {
+      objects.set(path, data);
+      return { error: null };
+    }),
+    remove: async ([path]: string[]) => ({
+      data: objects.delete(path) ? [{}] : [],
+    }),
+  };
+  const client = { storage: { from: () => api } } as any;
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const edit = async (region: string) => {
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Project settings/ }),
+    );
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: region },
+    });
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Close dialog",
+      }),
+    );
+    await waitFor(async () =>
+      expect((await getProject(p.id))?.regionalSettings?.region).toBe(region),
+    );
+  };
+  try {
+    const app = render(<App cloudClient={client} />);
+    await edit("UK");
+    await screen.findByText("Offline · Saved locally");
+    app.unmount();
+    render(<App cloudClient={client} />);
+    await screen.findByText("Offline · Saved locally");
+    expect(api.upload).not.toHaveBeenCalled();
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    await screen.findByText("Synced to cloud");
+    expect(api.upload).toHaveBeenCalledTimes(1);
+    const first = [...objects.keys()][0];
+    expect(first).toMatch(/\/auto_/);
+    fireEvent.click(screen.getByRole("button", { name: "Cloud backups" }));
+    await screen.findByText(/Automatic ·/);
+    fireEvent.click(screen.getByText("Pause auto-sync"));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Close dialog",
+      }),
+    );
+    await edit("US");
+    fireEvent(window, new Event("online"));
+    expect(api.upload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cloud backups" }));
+    fireEvent.click(screen.getByText("Resume auto-sync"));
+    await waitFor(() => expect(objects.has(first)).toBe(false));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Close dialog",
+      }),
+    );
+    await edit("PK");
+    await edit("EU");
+    await screen.findByText("Synced to cloud", {}, { timeout: 5000 });
+    expect(objects.size).toBe(1);
+    expect(api.upload).toHaveBeenCalledTimes(3);
+    const latest = await new Response(
+      new Blob([...objects.values()])
+        .stream()
+        .pipeThrough(new DecompressionStream("gzip")),
+    ).json();
+    expect(latest.regionalSettings.region).toEqual("EU");
+  } finally {
+    online.mockRestore();
+  }
 });
