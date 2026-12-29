@@ -1,5 +1,5 @@
 const headers = {
-  "Access-Control-Allow-Origin": "https://ductledger.vercel.app",
+  "Access-Control-Allow-Origin": "https://ductledger-qii6.vercel.app",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Cache-Control": "no-store",

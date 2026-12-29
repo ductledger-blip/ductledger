@@ -4,7 +4,7 @@ A local-first HVAC takeoff and variation-pricing workspace for a single estimato
 
 ## Accounts and saved projects
 
-DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger.vercel.app` and the email callback is `https://ductledger.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Project files stay in IndexedDB in the current browser, separated by account ID.
+DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Project files stay in IndexedDB in the current browser, separated by account ID.
 
 If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
 
