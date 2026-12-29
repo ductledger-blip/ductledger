@@ -1,11 +1,17 @@
-const headers = {
-  "Access-Control-Allow-Origin": "https://ductledger-qii6.vercel.app",
+const legacySite = "https://ductledger-qii6.vercel.app";
+const site = "https://www.ductledger.site";
+const commonHeaders = {
+  "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Cache-Control": "no-store",
 };
 
 export async function removeAccount(req: Request) {
+  const headers = {
+    ...commonHeaders,
+    "Access-Control-Allow-Origin": req.headers.get("Origin") === legacySite ? legacySite : site,
+  };
   const reply = (status: number, message: string) =>
     Response.json({ message }, { status, headers });
   if (req.method === "OPTIONS") return new Response(null, { headers });
