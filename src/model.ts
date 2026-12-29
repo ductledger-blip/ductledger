@@ -8,6 +8,7 @@ import {
   unitLabel,
   rateConversion,
   type RegionalSettings,
+  type Currency,
 } from "./region";
 import type { GenericMeasurement } from "./geometry";
 export type Pt = [number, number];
@@ -39,6 +40,7 @@ export type Rate = {
   description: string;
   unit: Unit;
   rate: number | null;
+  rateCurrency?: Currency;
   date?: string;
   basis?: "material" | "labour";
 };
@@ -71,8 +73,9 @@ export type Item = {
   code: string;
   pricingUnit?: Unit;
   pricingBasis?: "material" | "labour";
-  /** Project currency per net unit, in addition to the mapped rate. */
+  /** Additional cost per net unit, in addition to the mapped rate. */
   labourRate?: number;
+  labourCurrency?: Currency;
   groupCode?: string;
   pts: Pt[];
   review?: boolean;
@@ -94,6 +97,7 @@ export type Preset = {
     | "groupCode"
     | "pricingBasis"
     | "labourRate"
+    | "labourCurrency"
   >;
 };
 export function presetSettings(i: Item, r: Rev): Preset["settings"] {
@@ -136,6 +140,7 @@ export type Rev = {
 };
 export type Project = {
   regionalSettings?: RegionalSettings;
+  exchange?: import("./exchange").Exchange;
   sample?: boolean;
   version: 1;
   presets?: Preset[];
@@ -688,7 +693,7 @@ export function quantityExplanation(i: Item, r: Rev) {
     " " +
     q.unit +
     " priced × " +
-    formatMoney(q.rate, undefined, 6) +
+    formatMoney(q.rate, undefined, 12) +
     "/" +
     q.unit +
     " = " +
@@ -699,7 +704,7 @@ export function quantityExplanation(i: Item, r: Rev) {
         " " +
         q.unit +
         " × " +
-        formatMoney(q.labourRate) +
+        formatMoney(q.labourRate, undefined, 12) +
         " = " +
         formatMoney(q.labourAmount) +
         ". Total " +

@@ -13,6 +13,8 @@ import {
 import { readFileSync } from "node:fs";
 import { bindAccount, accountKey } from "../src/account";
 import { newProject } from "../src/model";
+import { pricedProject } from "../src/exchange";
+import { regionPreset } from "../src/region";
 import { allProjects, deleteProject, getProject, save } from "../src/io";
 import App from "../src/App";
 import { CloudProjects } from "../src/CloudProjects";
@@ -54,6 +56,14 @@ test("cloud restore keeps the working copy, frozen sheets and PDFs, and deletion
     sheets: makeSampleSheets("A"),
     rates: makeSampleRates("A"),
   });
+  project.regionalSettings = regionPreset("AE");
+  project.exchange = {
+    original: "PKR",
+    from: "PKR",
+    to: "AED",
+    checkedAt: "2026-10-19T09:45:00.000Z",
+    rates: { USD: 1, PKR: 300, AED: 3.75, GBP: 0.75, EUR: 0.9 },
+  };
   await save(project);
   localStorage.setItem(accountKey("dl-active"), project.id);
   const objects = new Map<string, ArrayBuffer>();
@@ -102,6 +112,9 @@ test("cloud restore keeps the working copy, frozen sheets and PDFs, and deletion
   expect((await getProject(fresh))?.revs).toEqual(
     JSON.parse(JSON.stringify(project.revs)),
   );
+  const restored = (await getProject(fresh))!;
+  expect(restored.exchange).toEqual(project.exchange);
+  expect(pricedProject(restored).revs[0].rates[0].rate).toBe(31.25);
   expect(await getProject(project.id)).toEqual(project);
   await screen.findByText("Synced to cloud", {}, { timeout: 5000 });
   expect(

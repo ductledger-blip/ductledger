@@ -28,14 +28,14 @@ import {
 import {
   formatMoney,
   shown as shownQuantity,
-  accountRegion,
   currentRegion,
   setProjectRegion,
   unitLabel,
   canonicalQuantity,
   regionalText,
 } from "./region";
-import { RegionalFields } from "./RegionalFields";
+import { ProjectRegion } from "./ProjectRegion";
+import { pricedProject, storeEdits } from "./exchange";
 import { accountKey, accountId } from "./account";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudBackups } from "./cloud";
@@ -205,10 +205,12 @@ export default function App({
       beforeLogout.current = null;
     };
   }, [beforeLogout, cloud, sync.finish]);
-  const r = p?.revs.find((x) => x.id === revId) ?? p?.revs.at(-1),
+  // Keep persisted projects and backups in the currencies originally entered.
+  const priced = useMemo(() => p && pricedProject(p), [p]);
+  const r = priced?.revs.find((x) => x.id === revId) ?? priced?.revs.at(-1),
     s = r?.sheets.find((x) => x.id === sheetId) ?? r?.sheets[0],
     item = r?.items.find((x) => x.id === itemId && x.sheet === s?.id),
-    old = p && r ? p.revs[p.revs.indexOf(r) - 1] : undefined;
+    old = priced && r ? priced.revs[priced.revs.indexOf(r) - 1] : undefined;
   function notify(msg: string) {
     M(msg);
     if (timer.current) clearTimeout(timer.current);
@@ -463,9 +465,13 @@ export default function App({
     }
   }, [p, revId, sheetId, itemId]);
   function commit(fn: (rr: Rev, np: Project) => void, forget = false) {
-    if (!p || !r || r.frozen) return;
-    const next = structuredClone(p);
+    if (!p || !priced || !r || r.frozen) return;
+    const next = structuredClone(priced);
     fn(next.revs.find((x) => x.id === r.id)!, next);
+    saveEdit(storeEdits(p, priced, next, r.id), forget);
+  }
+  function saveEdit(next: Project, forget = false) {
+    if (!p) return;
     if (forget) undoStack.current = [];
     else {
       undoStack.current.push(p);
@@ -488,6 +494,7 @@ export default function App({
       n = stack.pop();
     if (n) {
       (redo ? undoStack.current : redoStack.current).push(p);
+      setRepeat(null);
       persist(n);
       notify(redo ? "Edit restored" : "Edit undone");
     }
@@ -605,7 +612,7 @@ export default function App({
   function createRev() {
     if (!p || !r || !r.frozen || !pending) return;
     const np = structuredClone(p),
-      nr = structuredClone(r);
+      nr = structuredClone(p.revs.find((rev) => rev.id === r.id)!);
     nr.id =
       r.id.length === 1 && r.id < "Z"
         ? String.fromCharCode(r.id.charCodeAt(0) + 1)
@@ -635,7 +642,7 @@ export default function App({
     notify("Revision created · review carried measurements");
   }
   setProjectRegion(p?.regionalSettings);
-  if (!p || !r)
+  if (!p || !priced || !r)
     return (
       <div className="startup">
         <Mark />
@@ -1233,32 +1240,27 @@ export default function App({
         }}
       />
       {dialog === "region" && (
-        <Modal title="Project settings" close={close}>
-          <p>
-            Currency changes relabel existing amounts. Existing rate units and
-            prices are retained.
-          </p>
-          <RegionalFields
-            value={currentRegion}
-            onChange={(regionalSettings) => persist({ ...p, regionalSettings })}
-          />
-          <button
-            onClick={() =>
-              persist({ ...p, regionalSettings: { ...accountRegion } })
+        <ProjectRegion
+          project={p}
+          frozen={r.frozen}
+          close={close}
+          apply={(next) => {
+            if (currentRegion.currency !== next.regionalSettings?.currency) {
+              setRepeat(null);
             }
-          >
-            Apply account defaults
-          </button>
-          <button
-            disabled={r.frozen}
-            onClick={() => {
-              commit((rr) => convertWorkingRates(rr, currentRegion.units));
-              notify("Working revision rate units converted.");
-            }}
-          >
-            Convert working revision rates to {currentRegion.units} units
-          </button>
-        </Modal>
+            saveEdit(next);
+          }}
+          convertUnits={() => {
+            const next = structuredClone(p);
+            convertWorkingRates(
+              next.revs.find((rev) => rev.id === r.id)!,
+              currentRegion.units,
+            );
+            setRepeat(null);
+            saveEdit(next);
+            notify("Working revision rate units converted.");
+          }}
+        />
       )}
       {dialog === "cloud" && cloud && (
         <CloudProjects
@@ -1546,7 +1548,7 @@ export default function App({
         <ItemForm
           item={editItem}
           settingsOnly={dialog === "repeat-settings"}
-          presets={p.presets}
+          presets={priced.presets}
           savePreset={(preset) =>
             commit((_rr, np) => {
               np.presets = [
@@ -1983,12 +1985,12 @@ export default function App({
         />
       )}
       {dialog === "client" && (
-        <ClientDialog p={p} r={r} close={close} notify={notify} />
+        <ClientDialog p={priced} r={r} close={close} notify={notify} />
       )}
       {dialog === "export" && (
         <ExportDialog
           go={go}
-          p={p}
+          p={priced}
           r={r}
           old={old}
           close={close}

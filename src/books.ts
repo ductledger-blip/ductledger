@@ -1,3 +1,4 @@
+import { exchangeNote, pricedRevision } from "./exchange";
 import {
   currencySymbol,
   shown,
@@ -181,6 +182,8 @@ function estimateWorkbook(
   draft: boolean,
 ) {
   setProjectRegion(p.regionalSettings);
+  r = pricedRevision(r, p.exchange);
+  if (old) old = pricedRevision(old, p.exchange);
   const wb = new ExcelJS.Workbook(),
     issue = draft ? "DRAFT" : "FINAL",
     rows = changes(old, r);
@@ -319,6 +322,7 @@ function estimateWorkbook(
         r.items.filter((i) => calculate(i, r).amount === null).length,
         "items",
       ],
+      ...(p.exchange ? [["Exchange rate", exchangeNote(p.exchange)]] : []),
     ],
   );
   for (const row of [3, 4, 5, 6, 7, 8, 9, 11])

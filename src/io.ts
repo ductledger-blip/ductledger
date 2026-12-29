@@ -1,4 +1,5 @@
-import { validSettings } from "./region";
+import { pricedProject, validExchange } from "./exchange";
+import { isCurrency, validSettings } from "./region";
 import { accountId } from "./account";
 import { validMeasurement } from "./geometry";
 import { openProjects } from "./projectStore";
@@ -133,6 +134,8 @@ export async function validateProject(raw: unknown): Promise<Project> {
   if (
     !p ||
     p.version !== 1 ||
+    (p.exchange !== undefined &&
+      !validExchange(p.exchange, p.regionalSettings?.currency)) ||
     (p.regionalSettings !== undefined && !validSettings(p.regionalSettings)) ||
     typeof p.name !== "string" ||
     !p.name.trim() ||
@@ -148,8 +151,11 @@ export async function validateProject(raw: unknown): Promise<Project> {
     new Set(ids).size === ids.length;
   const validOptionalCosts = (v: {
     labourRate?: number;
+    labourCurrency?: string;
     pricingBasis?: string;
   }) =>
+    (v.labourCurrency === undefined ||
+      (!!p.exchange && isCurrency(v.labourCurrency))) &&
     (v.labourRate === undefined ||
       (Number.isFinite(v.labourRate) && v.labourRate >= 0)) &&
     (v.pricingBasis === undefined ||
@@ -255,6 +261,8 @@ export async function validateProject(raw: unknown): Promise<Project> {
         typeof v.code !== "string" ||
         !normalizeUnit(v.unit) ||
         typeof v.description !== "string" ||
+        (v.rateCurrency !== undefined &&
+          (!p.exchange || !isCurrency(v.rateCurrency))) ||
         (v.rate !== null && (!Number.isFinite(v.rate) || v.rate < 0))
       )
         fail();
@@ -275,6 +283,13 @@ export async function validateProject(raw: unknown): Promise<Project> {
         !matrix.every(Number.isFinite)
       )
         fail();
+  }
+  if (p.exchange) {
+    try {
+      pricedProject(p);
+    } catch {
+      fail();
+    }
   }
   return p;
 }

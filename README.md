@@ -10,7 +10,9 @@ The login and signup forms show **Continue with Google** when the Supabase Googl
 
 Set the Supabase Site URL to `https://www.ductledger.site` and allow only `https://www.ductledger.site/workspace/` as the return URL. The Google web client uses the same site as its JavaScript origin. Keep Google's server callback on Supabase. The browser must start and finish the code exchange on the same origin.
 
-Choose **United Arab Emirates (UAE)** in **Settings** for new projects or **Project settings** for the current project. The UAE preset uses AED, metric units and variation terminology. Amounts are shown with two decimal places. Changing currency keeps the numbers you entered. It does not apply an exchange rate.
+Choose **United Arab Emirates (UAE)** in **Settings** for new projects or **Project settings** for the current project. The UAE preset uses AED, metric units and variation terminology. Amounts are shown with two decimal places.
+
+Changing a priced project's currency requests current GBP, USD, EUR, PKR and AED rates from Coinbase. DuctLedger uses the same quote for every revision, including material and labour rates and saved presets. The project stores original prices, the quote and the retrieval time. Prices you edit use the selected currency. Reopening a project or syncing it to another device keeps the saved quote. Changing currency again requests a new one. If that request fails, the previous settings and prices remain in place. Empty projects can switch currencies offline.
 
 Old production bookmarks redirect to the same page on the custom domain before login. Browser storage is separate for each domain. To recover unsynced files on the original device, open `https://ductledger-qii6.vercel.app/workspace/?localRecovery=1` with the old session, then export a backup or let sync finish. Use the custom domain for new sign-ins.
 

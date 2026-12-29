@@ -1,3 +1,4 @@
+import { exchangeNote, pricedRevision } from "./exchange";
 import {
   currencySymbol,
   formatMoney,
@@ -376,6 +377,8 @@ export async function printReportHtml(
   draft: boolean,
 ) {
   setProjectRegion(p.regionalSettings);
+  r = pricedRevision(r, p.exchange);
+  if (old) old = pricedRevision(old, p.exchange);
   const rows = changes(old, r),
     issues = finalChecks(r, rows);
   if (!draft && issues.length) throw Error(issues.join(" · "));
@@ -494,7 +497,9 @@ export async function printReportHtml(
         "Revision " + r.id + " · " + r.date,
       ].join(" | "),
     ) +
-    "</p><h2>" +
+    "</p>" +
+    (p.exchange ? "<p>" + escape(exchangeNote(p.exchange)) + "</p>" : "") +
+    "<h2>" +
     variationHeadline(money) +
     "</h2>" +
     (money.reason ? "<p>" + money.reason + "</p>" : "") +
@@ -630,6 +635,9 @@ export function ExportDialog({
       <p className="intro">
         {p.name} · Revision {r.id} · {r.date}
       </p>
+      {p.exchange && (
+        <p className="exchange-note">{exchangeNote(p.exchange)}</p>
+      )}
       <VariationOverview money={reviewTotals(rows, r, old)} go={go} />
       <Field label="Issue status">
         <Choice
@@ -954,7 +962,7 @@ export function Compare({
                       {fmt(line.quantity, 6)} {line.unit}
                     </td>
                     <td>
-                      {formatMoney(line.rate, undefined, 6)}/{line.unit}
+                      {formatMoney(line.rate, undefined, 12)}/{line.unit}
                     </td>
                     <td>{formatMoney(line.amount)}</td>
                   </tr>

@@ -200,7 +200,7 @@ export function Inspector({
               <div className="keyrow">
                 <span>Additional labour</span>
                 <b>
-                  {fmt(c.labourQuantity, 6)} {c.unit} × {fmt(c.labourRate)}
+                  {fmt(c.labourQuantity, 6)} {c.unit} × {fmt(c.labourRate, 12)}
                   {" = "}
                   {formatMoney(c.labourAmount)}
                 </b>

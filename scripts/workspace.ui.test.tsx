@@ -18,6 +18,8 @@ import {
   makeSampleRates,
   makeSampleSheets,
 } from "../src/sampleLayout";
+import { pricedProject } from "../src/exchange";
+import { regionPreset, setAccountRegion } from "../src/region";
 import { newProject, totals } from "../src/model";
 // The DOM test exercises the real application and storage layer. PDF rasterization
 // is tested separately with the actual two-page sample files and PDF.js.
@@ -283,13 +285,23 @@ async function openDisposable(edit?: (proj: typeof p) => void) {
 }
 const clickButton = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name, exact: true }));
-test("UAE project settings persist through reload and backup without repricing the estimate", async () => {
+const quoteResponse = () =>
+  Response.json({
+    data: {
+      currency: "USD",
+      rates: { PKR: "300", AED: "3.75", GBP: "0.75", EUR: "0.9" },
+    },
+  });
+test("UAE conversion carries through reload, reports, manual rate edits and switching back", async () => {
+  const quotes = vi.fn(async () => quoteResponse());
+  vi.stubGlobal("fetch", quotes);
   const { copy } = await openDisposable();
   try {
     clickButton("Project settings · PKR");
     fireEvent.change(screen.getByLabelText("Region"), {
       target: { value: "AE" },
     });
+    await screen.findByText(/1 PKR = 0.0125 AED/);
     expect((screen.getByLabelText("currency") as HTMLSelectElement).value).toBe(
       "AED",
     );
@@ -303,22 +315,102 @@ test("UAE project settings persist through reload and backup without repricing t
       JSON.parse(JSON.stringify(await getProject(copy.id))),
     );
     expect(restored.regionalSettings?.region).toBe("AE");
-    expect(restored.revs[0].rates).toEqual(copy.revs[0].rates);
-    expect(totals(restored.revs[1])).toBe(totals(copy.revs[1]));
+    expect(restored.revs[0]).toEqual(copy.revs[0]);
+    expect(restored.exchange?.original).toBe("PKR");
+    const invalid = structuredClone(restored);
+    invalid.exchange!.rates.AED = 0;
+    await expect(validateProject(invalid)).rejects.toThrow("Invalid backup");
+    expect(pricedProject(restored).revs.map(totals)).toEqual([
+      3124.66, 3309.66,
+    ]);
     cleanup();
     render(<App />);
     await screen.findByRole("button", { name: "Project settings · AED" });
     clickButton("Reports");
     expect(
       screen.getByRole("heading", {
-        name: "Total proposed variation: AED 14,800.00",
+        name: "Total proposed variation: AED 185.00",
       }),
     ).toBeTruthy();
     clickButton("BOQ");
     clickButton("Import rates");
     clickButton("Edit current rates");
-    expect(screen.getAllByLabelText("Rate in AED").length).toBeGreaterThan(0);
+    const rate = screen.getAllByLabelText("Rate in AED")[0] as HTMLInputElement;
+    expect(rate.value).toBe("33.75");
+    expect(quotes).toHaveBeenCalledTimes(1);
+    fireEvent.change(rate, { target: { value: "40" } });
+    clickButton("Apply rates");
+    await waitFor(async () =>
+      expect((await getProject(copy.id))?.revs[1].rates[0]).toMatchObject({
+        rate: 40,
+        rateCurrency: "AED",
+      }),
+    );
+    clickButton("Project settings · AED");
+    fireEvent.change(screen.getByLabelText("currency"), {
+      target: { value: "PKR" },
+    });
+    await screen.findByText(/1 AED = 80 PKR/);
+    await waitFor(async () =>
+      expect((await getProject(copy.id))?.regionalSettings?.currency).toBe(
+        "PKR",
+      ),
+    );
+    const updated = await validateProject(
+      JSON.parse(JSON.stringify(await getProject(copy.id))),
+    );
+    expect(updated.revs[0]).toEqual(copy.revs[0]);
+    expect(pricedProject(updated).revs[1].rates[0].rate).toBe(3200);
+    expect(quotes).toHaveBeenCalledTimes(2);
   } finally {
+    vi.unstubAllGlobals();
+    cleanup();
+  }
+});
+test("Failed conversion keeps settings and rates intact, retry applies account defaults, closing cancels a pending switch", async () => {
+  const { copy } = await openDisposable();
+  const quotes = vi
+    .fn()
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce(quoteResponse());
+  vi.stubGlobal("fetch", quotes);
+  setAccountRegion(regionPreset("US"));
+  try {
+    clickButton("Project settings · PKR");
+    clickButton("Apply account defaults");
+    await screen.findByText(/Could not get a current rate/);
+    expect((screen.getByLabelText("currency") as HTMLSelectElement).value).toBe(
+      "PKR",
+    );
+    expect((await getProject(copy.id))?.revs).toEqual(copy.revs);
+    clickButton("Retry conversion");
+    await screen.findByText(/1 PKR = .* USD/);
+    await waitFor(async () =>
+      expect((await getProject(copy.id))?.regionalSettings).toEqual(
+        regionPreset("US"),
+      ),
+    );
+    let resolve!: (response: Response) => void;
+    quotes.mockImplementationOnce(
+      () =>
+        new Promise<Response>((done) => {
+          resolve = done;
+        }),
+    );
+    fireEvent.change(screen.getByLabelText("currency"), {
+      target: { value: "GBP" },
+    });
+    await screen.findByText(/Getting the latest USD to GBP/);
+    clickButton("Close dialog");
+    expect(quotes.mock.calls[2][1].signal.aborted).toBe(true);
+    resolve(quoteResponse());
+    await screen.findByRole("button", { name: "Project settings · USD" });
+    expect((await getProject(copy.id))?.regionalSettings).toEqual(
+      regionPreset("US"),
+    );
+  } finally {
+    setAccountRegion(regionPreset("PK"));
+    vi.unstubAllGlobals();
     cleanup();
   }
 });

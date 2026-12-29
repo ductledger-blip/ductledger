@@ -33,6 +33,10 @@ const symbols: Record<Currency, string> = {
   PKR: "PKR",
   AED: "AED",
 };
+export const currencyCodes = Object.keys(symbols) as Currency[];
+export function isCurrency(value: unknown): value is Currency {
+  return typeof value === "string" && Object.hasOwn(symbols, value);
+}
 export function moneyNumber(
   amount: number | null | undefined,
   currency: Currency = currentRegion.currency,
@@ -105,7 +109,7 @@ export function validSettings(value: unknown): value is RegionalSettings {
   const v = value as RegionalSettings;
   return (
     Object.hasOwn(currencies, v.region) &&
-    Object.values(currencies).includes(v.currency) &&
+    isCurrency(v.currency) &&
     ["metric", "imperial"].includes(v.units) &&
     ["variation", "change-order"].includes(v.terminology)
   );

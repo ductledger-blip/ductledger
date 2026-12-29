@@ -1074,6 +1074,13 @@ footer b {
 .modalbody {
   padding: 20px 21px;
 }
+.modalbody > .exchange-note {
+  padding: 10px 12px;
+  background: #edf7f2;
+  color: #20483e;
+  border-radius: 6px;
+  line-height: 1.55;
+}
 .modalbody > p {
   font-size: 14px;
 }

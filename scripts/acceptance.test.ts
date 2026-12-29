@@ -8,6 +8,7 @@ import {
   changes,
   exceptions,
   newProject,
+  presetSettings,
   totals,
   type Rev,
   type Item,
@@ -19,6 +20,7 @@ import {
 } from "../src/sampleLayout";
 import {
   estimateBook,
+  estimateCsv,
   populate,
   readClient,
   targetCells,
@@ -426,7 +428,6 @@ test("Old-side, incompatible-unit and missing-quantity changes retain their unkn
 });
 
 test("Fifty-duct revision exports eight resized lines, complete totals and separate calibrated geometry", async () => {
-  const { estimateCsv } = await import("../src/books");
   const { default: Papa } = await import("papaparse");
   const p = newProject("Fifty-run tender", "Lahore");
   const a = fixture("A");
@@ -632,4 +633,158 @@ test("UAE estimates keep metric dimensions and export numeric AED prices and var
   } finally {
     setProjectRegion();
   }
+});
+
+import { changeCurrency, pricedProject, storeEdits } from "../src/exchange";
+
+const usdQuotes = {
+  PKR: "300",
+  AED: "3.75",
+  GBP: "0.75",
+  EUR: "0.9",
+  USD: "1",
+};
+const convertProject = (
+  p: ReturnType<typeof newProject>,
+  region: Parameters<typeof regionPreset>[0],
+) => changeCurrency(p, regionPreset(region), new AbortController().signal);
+
+test("One live quote prices both revisions, additional labour, presets and the Excel and CSV exports", async (t) => {
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: { currency: "USD", rates: usdQuotes } }),
+  );
+  const p = newProject("Exchange test", "Lahore");
+  const a = fixture("A"),
+    b = fixture("B");
+  a.items[0].labourRate = 10;
+  b.items[0].labourRate = 10;
+  p.revs = [a, b];
+  p.presets = [{ name: "Main", settings: presetSettings(a.items[0], a) }];
+  const original = JSON.stringify(p);
+  const result = await convertProject(p, "AE");
+  const view = pricedProject(result);
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(JSON.stringify(p), original);
+  assert.equal(view.presets![0].settings.labourRate, 0.125);
+  assert.equal(view.revs[0].rates[0].rate, 31.25);
+  assert.equal(view.revs[1].items[0].labourRate, 0.125);
+  assert.deepEqual(pricedProject(view), view);
+  assert.equal(changes(view.revs[0], view.revs[1]).length, 1);
+  assert.equal(changes(view.revs[0], view.revs[1])[0].delta, 185.5);
+  try {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await estimateBook(result, b, a, true));
+    const estimate = book.getWorksheet("Estimate")!;
+    assert.equal(estimate.getCell("Q3").value, 33.75);
+    assert.equal(estimate.getCell("X3").value, 0.125);
+    assert.equal(estimate.getCell("R3").value, 813);
+    const summary = book.getWorksheet("Variation summary")!;
+    assert.equal(summary.getCell("B7").value, 185.5);
+    assert.equal(summary.getCell("C7").value, "AED");
+    assert.match(
+      String(summary.getCell(summary.rowCount, 2).value),
+      /1 PKR = 0.0125 AED · Coinbase/,
+    );
+    const csv = estimateCsv(
+      view,
+      view.revs[1],
+      view.revs[0],
+      true,
+      "Variation summary",
+    );
+    assert.match(csv, /185.5,AED/);
+    assert.match(csv, /1 PKR = 0.0125 AED/);
+    assert.equal(request.mock.callCount(), 1);
+  } finally {
+    setProjectRegion();
+  }
+});
+
+test("Currency edits retain exact original rates and apply refreshed quotes to mixed currencies", async (t) => {
+  let rates = { ...usdQuotes };
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: { currency: "USD", rates } }),
+  );
+  const p = newProject("Multiple quotes", "Dubai");
+  const a = fixture("A"),
+    b = structuredClone(a);
+  b.frozen = false;
+  b.id = "B";
+  a.rates[0].rate = b.rates[0].rate = 0.001234567891;
+  a.rates[1].rate = b.rates[1].rate = null;
+  a.rates[2].rate = b.rates[2].rate = 0;
+  a.items[0].labourRate = b.items[0].labourRate = 0.01;
+  p.revs = [a, b];
+  const stored = await convertProject(p, "AE");
+  const view = pricedProject(stored);
+  assert.equal(changes(view.revs[0], view.revs[1]).length, 0);
+  assert.equal(view.revs[1].rates[1].rate, null);
+  assert.equal(view.revs[1].rates[2].rate, 0);
+  assert.ok(Math.abs(view.revs[1].rates[0].rate! - 0.0000154320986375) < 1e-19);
+  const edited = structuredClone(view);
+  edited.revs[1].rates[0].description = "Updated metal";
+  edited.revs[1].rates[3].rate = 8;
+  edited.revs[1].items[0].labourRate = 1.25;
+  const saved = storeEdits(stored, view, edited, "B");
+  assert.equal(saved.revs[1].rates[0].rate, a.rates[0].rate);
+  assert.equal(saved.revs[1].items[0].labourCurrency, "AED");
+  assert.equal(saved.revs[1].rates[3].rateCurrency, "AED");
+  assert.equal(edited.revs[1].rates[0].rate, view.revs[1].rates[0].rate);
+  assert.deepEqual(saved.revs[0], a);
+  rates = { ...rates, PKR: "320", AED: "4" };
+  const uk = await convertProject(saved, "UK");
+  assert.equal(pricedProject(uk).revs[1].rates[3].rate, 1.5);
+  rates = { ...rates, PKR: "280" };
+  const eur = await convertProject(uk, "EU");
+  const usd = await convertProject(eur, "US");
+  const restored = pricedProject(await convertProject(usd, "PK"));
+  assert.equal(restored.revs[1].rates[0].rate, a.rates[0].rate);
+  assert.equal(restored.revs[1].rates[3].rate, 560);
+  assert.equal(restored.revs[1].items[0].labourRate, 87.5);
+  assert.equal(restored.revs[0].items[0].labourRate, 0.01);
+  assert.equal(request.mock.callCount(), 5);
+});
+
+test("No request for an empty project or unit-only change, no conversion on unreliable responses", async (t) => {
+  const p = newProject("Units", "Dubai");
+  let response: Response;
+  const request = t.mock.method(globalThis, "fetch", async () => response);
+  assert.equal(
+    (await convertProject(p, "US")).regionalSettings?.currency,
+    "USD",
+  );
+  p.revs = [fixture("B")];
+  const signal = new AbortController().signal;
+  await changeCurrency(p, { ...regionPreset("PK"), units: "imperial" }, signal);
+  assert.equal(request.mock.callCount(), 0);
+  const original = JSON.stringify(p);
+  for (const bad of [
+    new Response(null, { status: 503 }),
+    Response.json({ data: { currency: "EUR", rates: usdQuotes } }),
+    ...["", null, "not a rate", "0", "-1", "Infinity", undefined].map((AED) =>
+      Response.json({
+        data: { currency: "USD", rates: { ...usdQuotes, AED } },
+      }),
+    ),
+  ]) {
+    response = bad;
+    await assert.rejects(() => convertProject(p, "AE"));
+    assert.equal(JSON.stringify(p), original);
+  }
+});
+
+test("Changing currency and converting measurement units never invents a price variation", async (t) => {
+  const rates = { ...usdQuotes, AED: "3.6725", PKR: "300" };
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ data: { currency: "USD", rates } }),
+  );
+  const p = newProject("Unit equivalence", "Lahore");
+  const a = fixture("A");
+  a.items[0].labourRate = 17.21;
+  const b = { ...structuredClone(a), id: "B", frozen: false };
+  p.revs = [a, b];
+  convertWorkingRates(b, "imperial");
+  const same = pricedProject(await convertProject(p, "AE"));
+  assert.deepEqual(changes(same.revs[0], same.revs[1]), []);
+  assert.equal(totals(same.revs[0]), totals(same.revs[1]));
 });

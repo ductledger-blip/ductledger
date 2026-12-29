@@ -253,6 +253,7 @@ import {
 } from "../src/sampleLayout";
 import { estimateBook } from "../src/books";
 import { printReportHtml } from "../src/Reports";
+import { regionPreset, setProjectRegion } from "../src/region";
 import { writeFileSync } from "node:fs";
 function enableNativeDrawingCrops() {
   // Crop and mark the DOM canvas with a native 2D backing store.
@@ -341,7 +342,24 @@ test("Same draft breakdown in numeric XLSX and printable report with actual mark
         /awaiting confirmation/,
       );
   }
-  vi.restoreAllMocks();
+  p.regionalSettings = regionPreset("AE");
+  p.exchange = {
+    original: "PKR",
+    from: "PKR",
+    to: "AED",
+    checkedAt: "2026-10-19T09:45:00.000Z",
+    rates: { USD: 1, PKR: 300, AED: 3.75, GBP: 0.75, EUR: 0.9 },
+  };
+  try {
+    const report = await printReportHtml(p, b, a, false);
+    expect(report).toContain(
+      "1 PKR = 0.0125 AED · Coinbase · 2026-10-19 09:45 UTC",
+    );
+    expect(report).toContain("Total proposed variation: AED 185.00");
+  } finally {
+    setProjectRegion();
+    vi.restoreAllMocks();
+  }
 });
 test("Evidence on a physically reordered revised PDF renders the paired old and new page", async () => {
   const p = newProject("Disposable Crescent with reordered PDF", "Lahore");

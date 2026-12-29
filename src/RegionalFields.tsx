@@ -1,13 +1,20 @@
-import { regionPreset, type RegionalSettings, type Region } from "./region";
+import {
+  currencyCodes,
+  regionPreset,
+  type RegionalSettings,
+  type Region,
+} from "./region";
 export function RegionalFields({
   value,
   onChange,
+  disabled = false,
 }: {
   value: RegionalSettings;
   onChange: (v: RegionalSettings) => void;
+  disabled?: boolean;
 }) {
   return (
-    <fieldset className="regional-fields">
+    <fieldset className="regional-fields" disabled={disabled}>
       <legend>Regional settings</legend>
       <label>
         Region{" "}
@@ -38,7 +45,7 @@ export function RegionalFields({
             onChange={(e) => onChange({ ...value, [key]: e.target.value })}
           >
             {{
-              currency: ["GBP", "USD", "EUR", "PKR", "AED"],
+              currency: currencyCodes,
               units: ["metric", "imperial"],
               terminology: ["variation", "change-order"],
             }[key].map((v) => (
