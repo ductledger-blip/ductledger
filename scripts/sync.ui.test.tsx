@@ -19,7 +19,7 @@ function storage() {
   };
 }
 
-test("upgrade retains projects and only enqueues new edits", async () => {
+test("upgraded projects sync without an edit, then normal edits take priority", async () => {
   const name = crypto.randomUUID();
   const db = await openDB(name, 1, {
     upgrade: (db) => db.createObjectStore("projects", { keyPath: "id" }),
@@ -36,8 +36,10 @@ test("upgrade retains projects and only enqueues new edits", async () => {
   await expect(store.save(invalid, true, true)).rejects.toThrow(
     "approved revision",
   );
-  expect(await store.records()).toEqual([]);
+  await store.queueUntracked();
+  expect((await store.readPending(p.id))?.backfill).toBe(true);
   await store.save({ ...p, name: "Changed" }, true, true);
+  expect((await store.readPending(p.id))?.backfill).toBe(false);
   expect((await store.readPending(p.id))?.project.name).toBe("Changed");
   await store.deleteProject(p.id);
   expect(await store.records()).toEqual([]);
@@ -181,7 +183,9 @@ test("untracked projects and divergent approved revisions survive as local copie
   expect(copies.map((p) => p.revs)).toEqual(
     expect.arrayContaining([original.revs, updated.revs]),
   );
-  expect((await store.records()).length).toBe(1);
+  expect((await store.records()).length).toBe(3);
+  for (const copy of copies)
+    expect((await store.readPending(copy.id))?.backfill).toBe(true);
 });
 
 test("old automatic backups work across pages, manual copies are skipped and duplicate names stay distinct", async () => {
@@ -246,4 +250,34 @@ test("invalid or mismatched cloud data never reaches the local workspace", async
   });
   await expect(invalid.open(entry)).rejects.toThrow("Invalid backup");
   expect(await store.allProjects()).toEqual([existing]);
+});
+
+test("every untracked project is queued once, respecting other accounts and explicit cloud deletes", async () => {
+  const name = crypto.randomUUID();
+  const store = openProjects(name);
+  const other = openProjects(crypto.randomUUID());
+  const cloud = storage();
+  const main = newProject("Existing tender", "PK");
+  const old = newProject("Other tender", "UK");
+  await store.save(main);
+  await store.save(old);
+  await other.save(newProject("Private", "EU"));
+  await Promise.all([
+    store.queueUntracked(),
+    openProjects(name).queueUntracked(),
+  ]);
+  expect(await store.records()).toHaveLength(2);
+  expect(await other.records()).toEqual([]);
+  await syncChanges(store, cloud, () => true, main.id);
+  expect(cloud.upload.mock.calls.map(([p]) => p.id)).toEqual([old.id, main.id]);
+  const key = (await store.records()).find((row) => row.id === main.id)!.key!;
+  await store.forget(key);
+  const reopened = openProjects(name);
+  await reopened.queueUntracked();
+  await syncChanges(reopened, cloud);
+  expect(cloud.upload).toHaveBeenCalledTimes(2);
+  await reopened.save({ ...main, location: "Changed" }, true, true);
+  await syncChanges(reopened, cloud);
+  expect(cloud.upload).toHaveBeenCalledTimes(3);
+  expect(cloud.upload.mock.calls[2][2]).toBe(false);
 });

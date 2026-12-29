@@ -4,7 +4,7 @@ A local-first HVAC takeoff and variation-pricing workspace for a single estimato
 
 ## Accounts and saved projects
 
-DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. New projects and edits sync automatically to private Supabase Storage.
+DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. All projects for the signed-in account sync to private Supabase Storage.
 
 If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
 
@@ -70,15 +70,15 @@ The editor distinguishes m, m² and pc. Choose the commercial pricing unit delib
 
 Projects and PDF bytes are stored in IndexedDB. **Projects → Back up project** downloads a self-contained `.ductledger` file. **Restore backup** validates it before saving. If the project already exists, restoration makes a separate copy.
 
-Automatic sync is on by default for the current Supabase account. Each edit saves locally with a pending upload in the same IndexedDB transaction. The workspace batches rapid edits for about two seconds, with a maximum wait of twelve seconds before starting a batch. Offline and interrupted changes retry on reconnect or when the workspace next opens. Check for **Synced to cloud** before clearing browser data. Opening an old project alone does not upload it.
+Automatic sync is on by default for the current Supabase account. Each edit saves locally with a pending upload in the same IndexedDB transaction. The workspace batches rapid edits for about two seconds, with a maximum wait of twelve seconds before starting a batch. Offline and interrupted changes retry on reconnect or when the workspace next opens. Check for **Synced to cloud** before clearing browser data. When a browser connects, the app also queues any projects for this account that have never synced. It checks project IDs without reading all drawing files into memory. This includes sample projects, restored backups and preserved copies. A deliberately removed cloud backup stays deleted until you edit the local project again.
 
-**Projects → Cloud backups** lets you pause or resume sync for this account in this browser. After sign-in the workspace opens the most recent automatic upload by Supabase creation time. An explicit project link, the sample demo or pending local work takes priority. The Projects list includes synced projects on other devices. Only the selected project needs a download unless an older backup lacks a project ID in its filename.
+**Projects → Cloud backups** lets you pause or resume sync for this account in this browser. After sign-in the workspace opens the latest synced edit by Supabase creation time. Uploads of older browser files and empty starter projects have lower priority, so they do not displace recent edits. An explicit project link, the sample demo or pending local work takes priority. The Projects list includes synced projects on other devices. Only the selected project needs a download unless an older backup lacks a project ID in its filename.
 
 The workspace checks for updates on focus, on reconnect and every 20 seconds while visible. It validates incoming projects and PDFs, then checks the local version again before writing. A pending edit or open dialog defers the update. The app uploads the full project before retiring the automatic version it was based on. If two devices edit the same version independently, the latest upload opens first and other versions stay in **Cloud backups**. Edits do not merge. **Save to cloud** creates a manual snapshot and **Restore** still opens a separate copy. Delete cloud backups separately before removing your account.
 
 The private `ductledger-drawings` bucket accepts gzip backups up to 50 MB. The app also limits unpacked files to 256 MB. Storage policies check the authenticated user ID against both the folder and the file owner. Updates are disabled. The policy definitions are in `supabase/migrations`.
 
-The opt-in command `node --import tsx scripts/check-storage.ts` tests upload, restore, interrupted sync and separate device copies with the sample PDFs. It creates two temporary accounts on the connected project, checks account isolation and removes the test data.
+The opt-in command `node --import tsx scripts/check-storage.ts` tests old and new projects, interrupted uploads and cross-device sync with the sample PDFs. It creates two temporary accounts on the connected project, checks account isolation and removes the test data.
 
 ## Included files
 

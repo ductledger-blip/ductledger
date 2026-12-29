@@ -296,7 +296,7 @@ export default function Auth() {
       <p>
         {returnToPlans
           ? "Sign in to return to your selected plan."
-          : "Your latest synced project opens when you sign in. Drawings and edits save in this browser and sync to your private Supabase storage."}
+          : "All projects for this account, including those already in this browser, sync to private Supabase storage. Your latest synced project opens when you sign in."}
       </p>
       <form
         onSubmit={async (e) => {

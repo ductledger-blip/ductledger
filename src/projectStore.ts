@@ -1,9 +1,11 @@
 import { openDB, type DBSchema } from "idb";
 import type { Project } from "./model";
+import { isBackfill } from "./cloud";
 
 export type SyncRecord = {
   id: string;
   pending?: string;
+  backfill?: boolean;
   key?: string;
   obsolete?: string[];
   receivedAt?: string;
@@ -33,7 +35,28 @@ export function openProjects(name: string) {
     },
   });
 
-  async function save(p: Project, requireExisting = false, enqueue = false) {
+  // A sync row without a key records an explicit cloud deletion. Only
+  // projects with no row have never been considered for upload.
+  async function queueUntracked() {
+    const tx = (await db).transaction(["projects", "sync"], "readwrite");
+    const sync = tx.objectStore("sync");
+    const [ids, known] = await Promise.all([
+      tx.objectStore("projects").getAllKeys(),
+      sync.getAllKeys(),
+    ]);
+    const tracked = new Set(known);
+    for (const id of ids) {
+      if (!tracked.has(id))
+        await sync.add({ id, pending: crypto.randomUUID(), backfill: true });
+    }
+    await tx.done;
+  }
+
+  async function save(
+    p: Project,
+    requireExisting = false,
+    enqueue: boolean | "backfill" = false,
+  ) {
     const tx = (await db).transaction(["projects", "sync"], "readwrite");
     const projects = tx.objectStore("projects");
     const stored = await projects.get(p.id);
@@ -49,7 +72,12 @@ export function openProjects(name: string) {
     if (enqueue) {
       const sync = tx.objectStore("sync");
       const previous = await sync.get(p.id);
-      await sync.put({ ...previous, id: p.id, pending: crypto.randomUUID() });
+      await sync.put({
+        ...previous,
+        id: p.id,
+        pending: crypto.randomUUID(),
+        backfill: enqueue === "backfill",
+      });
     }
     await projects.put(p);
     await tx.done;
@@ -68,7 +96,12 @@ export function openProjects(name: string) {
     if (!record?.pending) return;
     const project = await tx.objectStore("projects").get(id);
     if (project)
-      return { project, ticket: record.pending, previous: record.key };
+      return {
+        project,
+        ticket: record.pending,
+        previous: record.key,
+        backfill: record.backfill,
+      };
   }
 
   // A later edit may have committed while the upload was in flight. Only
@@ -82,7 +115,10 @@ export function openProjects(name: string) {
     const tx = (await db).transaction("sync", "readwrite");
     const row = await tx.store.get(id);
     if (!row || row.key !== previous || !row.pending) return;
-    if (row.pending === ticket) delete row.pending;
+    if (row.pending === ticket) {
+      delete row.pending;
+      delete row.backfill;
+    }
     if (previous && previous !== key)
       row.obsolete = [...(row.obsolete ?? []), previous];
     row.key = key;
@@ -106,7 +142,12 @@ export function openProjects(name: string) {
     const row = await sync.get(project.id);
     const stored = await projects.get(project.id);
     if (!active() || row?.pending || row?.key !== expected) return;
-    if (row?.receivedAt && Date.parse(created) < Date.parse(row.receivedAt))
+    if (
+      row?.receivedAt &&
+      row.key &&
+      !isBackfill(row.key) &&
+      Date.parse(created) < Date.parse(row.receivedAt)
+    )
       return;
 
     // Keep any untracked local work and divergent approved revisions intact.
@@ -115,11 +156,13 @@ export function openProjects(name: string) {
       ((!row?.key && JSON.stringify(stored) !== JSON.stringify(project)) ||
         changedBaseline(stored, project));
     if (preserved) {
+      const id = crypto.randomUUID();
       await projects.add({
         ...stored,
-        id: crypto.randomUUID(),
+        id,
         name: stored.name + " (local copy)",
       });
+      await sync.add({ id, pending: crypto.randomUUID(), backfill: true });
     }
     await projects.put(project);
     await sync.put({ ...row, id: project.id, key, receivedAt: created });
@@ -143,6 +186,7 @@ export function openProjects(name: string) {
 
   return {
     save,
+    queueUntracked,
     deleteProject,
     readPending,
     acknowledge,

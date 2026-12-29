@@ -1,5 +1,6 @@
 import {
   isAutomatic,
+  isBackfill,
   projectIdForKey,
   type BackupItem,
   type CloudBackups,
@@ -55,19 +56,27 @@ export function projectReader(
           }
         }
         const current = entries.get(id);
-        if (current) current.multiple = true;
-        else
-          entries.set(id, {
-            ...item,
-            id,
-            multiple: false,
-            expected: byId.get(id)?.key,
-          });
+        // Uploading an older browser copy does not make it a new edit.
+        // Prefer the newest edited version even across listing pages.
+        if (current && (!isBackfill(current.key) || isBackfill(item.key))) {
+          current.multiple = true;
+          continue;
+        }
+        if (current) entries.delete(id);
+        entries.set(id, {
+          ...item,
+          id,
+          multiple: !!current,
+          expected: byId.get(id)?.key,
+        });
       }
       if (!page.more || !page.items.length) break;
       offset += page.items.length;
     }
-    return { items: [...entries.values()], invalid };
+    const items = [...entries.values()].sort(
+      (a, b) => Number(isBackfill(a.key)) - Number(isBackfill(b.key)),
+    );
+    return { items, invalid };
   }
 
   async function open(entry: CloudProject, active = () => true) {

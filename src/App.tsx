@@ -241,9 +241,12 @@ export default function App({
     setP(next);
     saveQueue.current = saveQueue.current
       .then(async () => {
-        const enqueue = !!cloud && edited;
-        await save(next, requireExisting, enqueue);
-        if (enqueue) sync.queue();
+        await save(
+          next,
+          requireExisting,
+          cloud ? (edited ? true : "backfill") : false,
+        );
+        if (cloud) sync.queue();
         if (no === serial.current) Saved("Saved locally");
       })
       .catch((e) => {
@@ -254,7 +257,7 @@ export default function App({
   }
   function activate(
     next: Project,
-    mode: "open" | "create" | "edit" | "local" = "create",
+    mode: "open" | "create" | "edit" | "starter" = "create",
     stored = false,
   ) {
     preferLatest.current = false;
@@ -290,7 +293,7 @@ export default function App({
       Saved("Saved locally");
       localStorage.setItem(accountKey("dl-active"), next.id);
     } else {
-      persist(next, mode === "edit", mode !== "local");
+      persist(next, mode === "edit", mode !== "starter");
     }
     close();
   }
@@ -340,7 +343,7 @@ export default function App({
           cloud &&
           savedProject &&
           (await projects.records()).some(
-            (row) => row.id === savedProject.id && row.pending,
+            (row) => row.id === savedProject.id && row.pending && !row.backfill,
           );
         const received =
           !demo && !pending && entry && live
@@ -355,7 +358,7 @@ export default function App({
         if (live) {
           activate(
             next,
-            received || savedProject ? "open" : "local",
+            received || savedProject ? "open" : demo ? "create" : "starter",
             !demo &&
               (!received || (id === next.id && entry?.expected === entry?.key)),
           );
@@ -1271,7 +1274,7 @@ export default function App({
             for (const key of ["project", "revision", "item"])
               url.searchParams.delete(key);
             history.replaceState(null, "", url);
-            activate(copy, "local");
+            activate(copy);
             notify("Cloud backup opened as a new project.");
           }}
         />
@@ -1337,7 +1340,7 @@ export default function App({
               className="secondary"
               onClick={async () => {
                 try {
-                  activate(await sampleTender(), "local");
+                  activate(await sampleTender());
                   notify("Sample tender opened");
                 } catch (e) {
                   E(String(e));
@@ -1419,7 +1422,7 @@ export default function App({
                   history.replaceState(null, "", url);
                   activate(
                     remaining[0] ?? newProject("My first tender", ""),
-                    remaining.length ? "open" : "local",
+                    remaining.length ? "open" : "starter",
                   );
                   notify("Project deleted");
                 } catch (e) {

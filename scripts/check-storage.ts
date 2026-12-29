@@ -161,6 +161,37 @@ try {
   console.log(
     "Both sessions and a fresh login received the latest drawing with the same project ID",
   );
+  const archived = openProjects("old-browser");
+  const localProjects = ["Old tender", "HVAC – لاہور (restored)"].map(
+    (name) => ({
+      ...p,
+      id: randomUUID(),
+      name,
+    }),
+  );
+  for (const project of localProjects) await archived.save(project);
+  await archived.queueUntracked();
+  assert.deepEqual(await syncChanges(archived, a.store), {
+    problem: "",
+    retry: false,
+  });
+  const onOtherDevice = (await readerC.list()).items;
+  assert.equal(onOtherDevice.length, 3);
+  assert.equal(onOtherDevice[0].key, updated.key);
+  await archived.queueUntracked();
+  assert.ok((await archived.records()).every((row) => row.key && !row.pending));
+  for (const project of localProjects) {
+    const uploaded = onOtherDevice.find((item) => item.id === project.id)!;
+    assert.equal(uploaded.name, project.name);
+    assert.deepEqual(
+      await fresh.download(uploaded.key),
+      JSON.parse(JSON.stringify(project)),
+    );
+    await a.store.remove(uploaded.key);
+  }
+  console.log(
+    "Old browser projects synced with PDFs and did not displace the latest edit",
+  );
   await a.store.remove(updated.key);
   await fresh.remove(secondKey);
   const path = a.id + "/" + key;

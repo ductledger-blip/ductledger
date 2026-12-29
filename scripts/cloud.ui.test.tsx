@@ -13,7 +13,7 @@ import {
 import { readFileSync } from "node:fs";
 import { bindAccount, accountKey } from "../src/account";
 import { newProject } from "../src/model";
-import { getProject, save } from "../src/io";
+import { allProjects, deleteProject, getProject, save } from "../src/io";
 import App from "../src/App";
 import { CloudProjects } from "../src/CloudProjects";
 import { cloudBackups } from "../src/cloud";
@@ -35,7 +35,11 @@ vi.mock("pdfjs-dist", () => ({
     }),
   }),
 }));
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  for (const project of await allProjects()) await deleteProject(project.id);
+  localStorage.clear();
+});
 const owner = crypto.randomUUID();
 bindAccount(owner);
 
@@ -78,13 +82,17 @@ test("cloud restore keeps the working copy, frozen sheets and PDFs, and deletion
     fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name }),
     );
+  await screen.findByText("Synced to cloud", {}, { timeout: 5000 });
+  expect(objects.size).toBe(1);
+  expect([...objects.keys()][0]).toContain("/auto_import_v2_" + project.id);
   fireEvent.click(await screen.findByRole("button", { name: "Projects" }));
   click("Cloud backups");
-  await screen.findByText("No cloud backups yet.");
+  await screen.findByText(/Automatic ·/);
   click("Save to cloud");
   await screen.findByText(/Backup saved/);
   expect([...objects.keys()][0]).toMatch(new RegExp("^" + owner + "/"));
-  click("Restore");
+  const manual = () => within(screen.getByText(/Manual ·/).closest("li")!);
+  fireEvent.click(manual().getByRole("button", { name: "Restore" }));
   await screen.findByText("Cloud backup opened as a new project.");
   const fresh = localStorage.getItem(accountKey("dl-active"))!;
   expect(fresh).not.toBe(project.id);
@@ -95,15 +103,23 @@ test("cloud restore keeps the working copy, frozen sheets and PDFs, and deletion
     JSON.parse(JSON.stringify(project.revs)),
   );
   expect(await getProject(project.id)).toEqual(project);
+  await screen.findByText("Synced to cloud", {}, { timeout: 5000 });
+  expect(
+    [...objects.keys()].some((key) => key.includes("auto_v2_" + fresh)),
+  ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Cloud backups" }));
-  await screen.findByText("Restore");
-  click(/Delete cloud backup/);
+  await screen.findByText(/Manual ·/);
+  fireEvent.click(
+    manual().getByRole("button", { name: /Delete cloud backup/ }),
+  );
   click("Cancel");
-  expect(objects.size).toBe(1);
-  click(/Delete cloud backup/);
+  expect(objects.size).toBe(3);
+  fireEvent.click(
+    manual().getByRole("button", { name: /Delete cloud backup/ }),
+  );
   click("Delete backup");
   await screen.findByText("Cloud backup deleted.");
-  expect(objects.size).toBe(0);
+  expect(objects.size).toBe(2);
   expect(await getProject(fresh)).toBeTruthy();
 });
 
@@ -236,7 +252,7 @@ test("edits upload automatically, survive an offline reload, and respect pause a
   }
 });
 
-test("sign-in opens the latest automatic project and focus receives changes without restoring or uploading again", async () => {
+test("sign-in uploads local-only files while keeping the latest edited project active across devices", async () => {
   const previous = newProject("Local only", "Hyderabad");
   const first = newProject("First drawing", "Karachi");
   const second = newProject("Second drawing", "Lahore");
@@ -280,8 +296,13 @@ test("sign-in opens the latest automatic project and focus receives changes with
   fireEvent(window, new Event("focus"));
   await screen.findByText("Islamabad", {}, { timeout: 4000 });
   expect((await getProject(second.id))?.location).toBe("Islamabad");
+  expect(
+    [...files.keys()].some((key) =>
+      key.includes("auto_import_v2_" + previous.id),
+    ),
+  ).toBe(true);
   expect(localStorage.getItem(accountKey("dl-active"))).toBe(second.id);
-  expect(api.upload).toHaveBeenCalledTimes(4);
+  expect(api.upload).toHaveBeenCalledTimes(5);
   app.unmount();
   const beforeLogout = { current: null as null | (() => Promise<boolean>) };
   render(<App cloudClient={client} beforeLogout={beforeLogout} />);
@@ -292,7 +313,7 @@ test("sign-in opens the latest automatic project and focus receives changes with
   await screen.findByText("Karachi", {}, { timeout: 4000 });
   expect((await getProject(first.id))?.name).toBe(first.name);
   expect(await getProject(previous.id)).toEqual(previous);
-  expect(api.upload).toHaveBeenCalledTimes(4);
+  expect(api.upload).toHaveBeenCalledTimes(5);
 
   fireEvent.click(screen.getByRole("button", { name: /Project settings/ }));
   fireEvent.change(screen.getByLabelText("Region"), {
@@ -301,7 +322,7 @@ test("sign-in opens the latest automatic project and focus receives changes with
   await act(async () => {
     expect(await beforeLogout.current!()).toBe(true);
   });
-  expect(api.upload).toHaveBeenCalledTimes(5);
+  expect(api.upload).toHaveBeenCalledTimes(6);
   const latest = (await writer.list()).items[0];
   expect(await writer.download(latest.key)).toMatchObject({
     id: first.id,

@@ -8,16 +8,17 @@ const pageSize = 50;
 
 export class BackupLimitError extends Error {}
 export const isAutomatic = (key: string) => key.startsWith("auto_");
+export const isBackfill = (key: string) => key.startsWith("auto_import_");
 
 // Each upload is immutable. A second device can never silently replace a copy.
 // An encoded label lets the list show Unicode names without fetching PDFs.
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const projectPrefix = new RegExp("^auto_v2_(" + uuid + ")_", "i");
+const projectPrefix = new RegExp("^auto_(?:import_)?v2_(" + uuid + ")_", "i");
 export function projectIdForKey(key: string) {
   return projectPrefix.exec(key)?.[1];
 }
 
-function fileName(project: Project, ticket?: string) {
+function fileName(project: Project, ticket?: string, backfill = false) {
   const { name, id: projectId } = project;
   const label = Array.from(name).slice(0, 85).join("");
   const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(label)))
@@ -26,10 +27,11 @@ function fileName(project: Project, ticket?: string) {
     .replace(/=+$/, "");
   // New keys carry the stable project ID so checking for changes only
   // downloads a listing. Old backups keep their existing names.
-  const prefix = new RegExp("^" + uuid + "$", "i").test(projectId)
-    ? "auto_v2_" + projectId + "_"
-    : "auto_";
-  const id = ticket ? prefix + ticket : crypto.randomUUID();
+  const prefix = backfill ? "auto_import_" : "auto_";
+  const tag = new RegExp("^" + uuid + "$", "i").test(projectId)
+    ? "v2_" + projectId + "_"
+    : "";
+  const id = ticket ? prefix + tag + ticket : crypto.randomUUID();
   return id + "_" + encoded + ".gz";
 }
 
@@ -38,7 +40,7 @@ function displayName(name: string) {
     const bytes = atob(
       name
         .replace(projectPrefix, "")
-        .replace(/^auto_/, "")
+        .replace(/^auto_(?:import_)?/, "")
         .slice(37, -3)
         .replaceAll("-", "+")
         .replaceAll("_", "/"),
@@ -82,7 +84,7 @@ export function cloudBackups(client: SupabaseClient, userId: string) {
       };
     },
 
-    async upload(project: Project, ticket?: string) {
+    async upload(project: Project, ticket?: string, backfill = false) {
       const raw = new Blob([JSON.stringify(project)]);
       if (raw.size > maxExpanded)
         throw new BackupLimitError(
@@ -95,7 +97,7 @@ export function cloudBackups(client: SupabaseClient, userId: string) {
         throw new BackupLimitError(
           "This backup exceeds 50 MB compressed. Use a local backup.",
         );
-      const key = fileName(project, ticket);
+      const key = fileName(project, ticket, backfill);
       const { error } = await files.upload(path(key), compressed, {
         contentType: "application/gzip",
         cacheControl: "0",

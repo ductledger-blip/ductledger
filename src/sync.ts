@@ -7,15 +7,23 @@ export async function syncChanges(
   store: ProjectStore,
   cloud: CloudBackups,
   active = () => true,
+  lastLocalId?: string | null,
 ) {
   let problem = "",
     retry = false;
-  for (const { id, pending } of await store.records()) {
+  // Upload live edits first. Among older files, keep the last open project
+  // as the most recent choice when there are no edited projects in the cloud.
+  const rows = await store.records();
+  const priority = (row: (typeof rows)[number]) =>
+    !row.backfill ? 0 : row.id === lastLocalId ? 2 : 1;
+  for (const { id, pending } of rows.sort(
+    (a, b) => priority(a) - priority(b),
+  )) {
     if (!pending || !active()) continue;
     const work = await store.readPending(id);
     if (!work || !active()) continue;
     try {
-      const key = await cloud.upload(work.project, work.ticket);
+      const key = await cloud.upload(work.project, work.ticket, work.backfill);
       await store.acknowledge(id, work.ticket, work.previous, key);
     } catch (e) {
       if (e instanceof BackupLimitError) {

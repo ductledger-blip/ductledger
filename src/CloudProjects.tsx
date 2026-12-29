@@ -113,8 +113,15 @@ export function CloudProjects({ cloud, project, restore, close, sync }: Props) {
               <p>
                 {sync.paused
                   ? "Automatic uploads and downloads are paused in this browser. An upload already in progress may finish."
-                  : "Sign in on any device to open your latest synced project. The workspace checks for updates every 20 seconds while visible. Offline edits upload when you reconnect."}
+                  : "All projects in this account sync to Supabase, including existing projects and restored copies. The workspace checks for updates every 20 seconds while visible."}
               </p>
+              {sync.pendingCount > 0 && (
+                <p>
+                  {sync.pendingCount}{" "}
+                  {sync.pendingCount === 1 ? "project" : "projects"} waiting to
+                  sync
+                </p>
+              )}
               {sync.problem && (
                 <div className="actionrow wrap">
                   <p className="issue" role="alert">
@@ -162,7 +169,7 @@ export function CloudProjects({ cloud, project, restore, close, sync }: Props) {
             Refresh
           </button>
         </div>
-        <p>Restore opens a separate local copy. Existing projects are kept.</p>
+        <p>Restore creates a separate project that syncs to your account.</p>
         <div role="status">{pending || message}</div>
         {error && (
           <p className="issue" role="alert">

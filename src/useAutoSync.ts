@@ -27,6 +27,7 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
   useEffect(() => {
     if (!cloud) return;
     let alive = true,
+      scanned = false,
       running: Promise<void> | undefined,
       queuedAt = 0,
       attempts = 0;
@@ -48,11 +49,21 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
       queuedAt = 0;
       let retry = false;
       try {
+        if (!scanned && active()) {
+          await projects.queueUntracked();
+          scanned = true;
+        }
         const rows = await refresh();
         if (!active()) return;
         if (rows.some((row) => row.pending || row.obsolete?.length)) {
           setBusy(true);
-          const upload = () => syncChanges(projects, cloud!, active);
+          const upload = () =>
+            syncChanges(
+              projects,
+              cloud!,
+              active,
+              localStorage.getItem(accountKey("dl-active")),
+            );
           const result = navigator.locks?.request
             ? await navigator.locks.request(accountKey("dl-sync"), upload)
             : await upload();
@@ -161,9 +172,11 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
     remote: incoming.items,
     currentKey: row?.key,
     pending: !!row?.pending || queued,
+    pendingCount: records.filter((item) => item.pending).length,
     check: () => incoming.refresh.current(),
     async receive(entry: CloudProject, active: () => boolean) {
       const result = await incoming.receive(entry, active);
+      if (result?.preserved) schedule.current();
       if (result && active()) setRecords(await projects.records());
       return result;
     },
