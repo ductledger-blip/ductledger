@@ -6,6 +6,8 @@ A local-first HVAC takeoff and variation-pricing workspace for a single estimato
 
 DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. All projects for the signed-in account sync to private Supabase Storage.
 
+The login and signup forms show **Continue with Google** when the Supabase Google provider is enabled. The Google web client sends users to `https://qljwlvaxacseppsrdyqf.supabase.co/auth/v1/callback`. Keep the client secret in Supabase. The browser exchanges a one-time code using PKCE at `/workspace/`. Open password reset links in the browser that requested them.
+
 If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
 
 Email signup currently opens the workspace without verifying ownership of the address. Use **Settings** to change a password while signed in. Public recovery emails require custom SMTP in Supabase. Update the recovery form’s delivery notice after configuring and testing SMTP.

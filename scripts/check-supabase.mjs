@@ -21,7 +21,7 @@ const email = "dl-check-" + randomUUID() + "@example.com";
 const password = "Dl9!" + randomUUID();
 const nextPassword = "Dl8!" + randomUUID();
 const client = createClient(url, apikey, {
-  auth: { persistSession: false, autoRefreshToken: false },
+  auth: { persistSession: false, autoRefreshToken: false, flowType: "pkce" },
 });
 const { data, error } = await client.auth.signUp({ email, password });
 if (error)

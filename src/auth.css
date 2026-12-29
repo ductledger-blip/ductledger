@@ -74,6 +74,37 @@
   color: #193c2b;
   margin: 4px 6px 4px 0;
 }
+.auth-card .google-login {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border-color: #747775;
+  color: #1f1f1f;
+  font: 500 14px/20px system-ui, sans-serif;
+}
+.google-login:hover:not(:disabled) {
+  background: #f1f4f9;
+}
+.auth-card button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.auth-separator {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: #486052;
+  font-size: 14px;
+}
+.auth-separator::before,
+.auth-separator::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid #bed0c2;
+}
 .auth-bar {
   display: flex;
   align-items: center;

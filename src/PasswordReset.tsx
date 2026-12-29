@@ -49,7 +49,7 @@ export function PasswordReset({
               } else {
                 setSent(true);
                 setNotice(
-                  "If your account can receive a reset email, check your inbox for the link.",
+                  "If your account can receive a reset email, check your inbox and open the link in this browser.",
                 );
               }
             } catch {

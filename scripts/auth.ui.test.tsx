@@ -9,16 +9,24 @@ import {
 } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import Auth from "../src/Auth";
+import {
+  forgetDestination,
+  readCallback,
+  rememberDestination,
+} from "../src/googleLogin";
 
 const auth = vi.hoisted(() => ({
   onAuthStateChange: vi.fn(),
   signUp: vi.fn(),
+  signInWithOAuth: vi.fn(),
+  googleEnabled: vi.fn(async () => false),
   getUser: vi.fn(),
   resetPasswordForEmail: vi.fn(),
   updateUser: vi.fn(),
 }));
 vi.mock("../src/supabase", () => ({
   createAppClient: () => ({ auth }),
+  googleEnabled: auth.googleEnabled,
   workspaceUrl: location.origin + "/workspace/",
 }));
 vi.mock("../src/App", () => ({ default: () => <p>Private workspace</p> }));
@@ -33,9 +41,91 @@ function start(event = "INITIAL_SESSION", active = false) {
 }
 afterEach(() => {
   cleanup();
+  forgetDestination();
+  history.replaceState(null, "", "/workspace/");
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test.each(["login", "signup"])(
+  "Google %s uses the workspace callback without submitting an email form",
+  async (mode) => {
+    auth.googleEnabled.mockResolvedValueOnce(true);
+    auth.signInWithOAuth.mockResolvedValueOnce({ error: null });
+    start();
+    if (mode === "signup")
+      fireEvent.click(screen.getByText("Create an account"));
+    const button = await screen.findByRole("button", {
+      name: "Continue with Google",
+    });
+    fireEvent.click(button);
+    await screen.findByText("Opening Google…");
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google",
+      options: {
+        redirectTo: location.origin + "/workspace/",
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    expect(auth.signUp).not.toHaveBeenCalled();
+    fireEvent(
+      window,
+      Object.assign(new Event("pageshow"), { persisted: true }),
+    );
+    await screen.findByText("Continue with Google");
+  },
+);
+
+test("a failed Google redirect leaves the email form available", async () => {
+  auth.googleEnabled.mockResolvedValueOnce(true);
+  auth.signInWithOAuth.mockRejectedValueOnce(
+    new Error("internal provider details"),
+  );
+  start();
+  fireEvent.click(await screen.findByText("Continue with Google"));
+  await screen.findByText(/Could not open Google/);
+  expect(
+    screen.getByRole("button", { name: "Log in" }).hasAttribute("disabled"),
+  ).toBe(false);
+  expect(screen.queryByText(/internal provider/)).toBeNull();
+});
+
+test("email login still works when provider settings are unavailable", async () => {
+  auth.googleEnabled.mockRejectedValueOnce(new Error("offline"));
+  start();
+  expect(await screen.findByLabelText("Email")).toBeTruthy();
+  expect(screen.queryByText("Continue with Google")).toBeNull();
+});
+
+test("the callback keeps project links in this tab and lets Supabase exchange the code", () => {
+  history.replaceState(
+    null,
+    "",
+    "/workspace/?project=p1&revision=r1&item=i1&previous=1&redirect_to=untrusted",
+  );
+  rememberDestination();
+  history.replaceState(null, "", "/workspace/?code=example");
+  readCallback();
+  expect(location.search).toBe("?code=example&project=p1&revision=r1&item=i1");
+  history.replaceState(null, "", "/workspace/?code=another");
+  readCallback();
+  expect(location.search).toBe("?code=another");
+});
+
+test("canceling Google removes provider errors and preserves the checkout destination", () => {
+  history.replaceState(null, "", "/workspace/?next=pricing");
+  rememberDestination();
+  history.replaceState(
+    null,
+    "",
+    "/workspace/?error=access_denied#error_description=private",
+  );
+  expect(readCallback()).toMatch(/Google sign-in/);
+  expect(location.search).toBe("?next=pricing");
+  expect(location.hash).toBe("");
+  history.replaceState(null, "", "/workspace/#error=expired");
+  expect(readCallback()).toMatch(/email link/);
 });
 
 test("registration submits regional defaults and the workspace callback", async () => {
