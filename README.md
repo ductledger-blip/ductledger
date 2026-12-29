@@ -4,9 +4,13 @@ A local-first HVAC takeoff and variation-pricing workspace for a single estimato
 
 ## Accounts and saved projects
 
-DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. All projects for the signed-in account sync to private Supabase Storage.
+DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://www.ductledger.site` and the email callback is `https://www.ductledger.site/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. All projects for the signed-in account sync to private Supabase Storage.
 
 The login and signup forms show **Continue with Google** when the Supabase Google provider is enabled. The Google web client sends users to `https://qljwlvaxacseppsrdyqf.supabase.co/auth/v1/callback`. Keep the client secret in Supabase. The browser exchanges a one-time code using PKCE at `/workspace/`. Open password reset links in the browser that requested them.
+
+Set the Supabase Site URL to `https://www.ductledger.site` and allow the exact `https://www.ductledger.site/workspace/` return URL. The Google web client uses the same site as its JavaScript origin. Keep Google's server callback on Supabase. The browser must start and finish the code exchange on the same origin.
+
+Old production bookmarks redirect to the same page on the custom domain before login. Browser storage is separate for each domain. To recover unsynced files on the original device, open `https://ductledger-qii6.vercel.app/workspace/?localRecovery=1` with the old session, then export a backup or let sync finish. Use the custom domain for new sign-ins.
 
 If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
 
