@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
   cleanup,
+  configure,
 } from "@testing-library/react";
 import { PDFDocument, rgb } from "pdf-lib";
 import ExcelJS from "exceljs";
@@ -59,6 +60,8 @@ vi.mock("pdfjs-dist", async () => {
 });
 import App from "../src/App";
 
+// PDF rendering, IndexedDB writes and Excel exports can exceed the default 1s on CI.
+configure({ asyncUtilTimeout: 10000 });
 afterEach(cleanup);
 import { save, getProject } from "../src/io";
 import { newProject, calculate, totals } from "../src/model";

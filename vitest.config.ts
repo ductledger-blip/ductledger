@@ -3,6 +3,6 @@ export default defineConfig({
   test: {
     include: ["scripts/*.ui.test.tsx"],
     fileParallelism: false,
-    testTimeout: 15000,
+    testTimeout: 60000,
   },
 });

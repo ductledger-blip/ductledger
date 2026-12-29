@@ -1,5 +1,5 @@
-project_id = "njztmcerqhpthokztdip"
+project_id = "qljwlvaxacseppsrdyqf"
 
 [functions.rapid-function]
-# The handler verifies the bearer token with Auth before deriving the user ID.
-verify_jwt = false
+# Supabase checks the JWT and the function verifies the user with Auth.
+verify_jwt = true

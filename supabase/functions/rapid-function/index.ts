@@ -1,17 +1,42 @@
-const headers = {"Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS"};
-Deno.serve(async req => {
-  const reply=(status:number,message:string)=>Response.json({message},{status,headers});
-  if(req.method==="OPTIONS") return new Response(null,{headers});
-  if(req.method!=="POST") return reply(405,"Use POST.");
-  const token=req.headers.get("authorization");
-  if(!token?.startsWith("Bearer ")) return reply(401,"Sign in again.");
-  const base=Deno.env.get("SUPABASE_URL")+"/auth/v1";
-  const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const verified=await fetch(base+"/user",{headers:{apikey:key,Authorization:token}});
-  if(!verified.ok) return reply(401,"Sign in again.");
-  const user=await verified.json();
-  const body=await req.json().catch(()=>null);
-  if(!user.email || body?.confirmEmail!==user.email) return reply(400,"Confirm your email.");
-  const deleted=await fetch(base+"/admin/users/"+encodeURIComponent(user.id),{method:"DELETE",headers:{apikey:key,Authorization:"Bearer "+key}});
-  return deleted.ok ? reply(200,"Account deleted.") : reply(502,"Deletion failed.");
-});
+const headers = {
+  "Access-Control-Allow-Origin": "https://ductledger.vercel.app",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Cache-Control": "no-store",
+};
+
+export async function removeAccount(req: Request) {
+  const reply = (status: number, message: string) =>
+    Response.json({ message }, { status, headers });
+  if (req.method === "OPTIONS") return new Response(null, { headers });
+  if (req.method !== "POST") return reply(405, "Use POST.");
+  const authorization = req.headers.get("authorization");
+  if (!authorization?.startsWith("Bearer ")) return reply(401, "Sign in again.");
+
+  const base = Deno.env.get("SUPABASE_URL") + "/auth/v1";
+  const publicKey = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}").default
+    || Deno.env.get("SUPABASE_ANON_KEY");
+  const secret = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default;
+  const adminKey = secret || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!publicKey || !adminKey) return reply(503, "Service unavailable.");
+
+  // Only the verified Auth response can identify the account to delete.
+  const verified = await fetch(base + "/user", {
+    headers: { apikey: publicKey, authorization },
+  });
+  if (!verified.ok) return reply(401, "Sign in again.");
+  const user = await verified.json();
+  const body = await req.json().catch(() => null);
+  if (!user.id || !user.email || body?.confirmEmail !== user.email)
+    return reply(400, "Confirm your email.");
+
+  const admin = new Headers({ apikey: adminKey });
+  if (!secret) admin.set("Authorization", "Bearer " + adminKey);
+  const result = await fetch(base + "/admin/users/" + encodeURIComponent(user.id), {
+    method: "DELETE",
+    headers: admin,
+  });
+  return result.ok ? reply(200, "Account deleted.") : reply(502, "Deletion failed.");
+}
+
+Deno.serve(removeAccount);

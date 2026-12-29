@@ -68,3 +68,23 @@
   padding: 0.45rem;
   font: inherit;
 }
+
+.auth-card > button {
+  background: #fff;
+  color: #193c2b;
+  margin: 4px 6px 4px 0;
+}
+.auth-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.auth-bar a {
+  color: inherit;
+}
+.auth-bar [role="status"]:empty {
+  display: none;
+}

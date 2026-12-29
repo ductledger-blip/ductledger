@@ -2,15 +2,19 @@
 
 A local-first HVAC takeoff and variation-pricing workspace for a single estimator. Choose **Try a sample project** to open a fresh Crescent Business Centre tender in Lahore. **Open workspace** returns to your local projects or guides you through a new takeoff. Revision A is approved and frozen. Revision B is editable.
 
+## Accounts and saved projects
+
+DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger.vercel.app` and the email callback is `https://ductledger.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Project files stay in IndexedDB in the current browser, separated by account ID.
+
+If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
+
+Email signup currently opens the workspace without verifying ownership of the address. Use **Settings** to change a password while signed in. Public recovery emails require custom SMTP in Supabase. Update the recovery form’s delivery notice after configuring and testing SMTP.
+
+The `rapid-function` Edge Function checks the signed-in identity and confirmation email before removing the account. It leaves browser data and any Paddle subscription in place. The browser uses only a publishable key.
+
+Checkout sends the account ID to Paddle as `supabase_user_id`. The app does not grant entitlements based on this client-supplied value or a browser checkout event. Automatic subscription updates and project limits require server-side payment verification.
+
 ## Run locally
-
-The delivery ZIP includes a ready-built `dist` folder. With Python 3 installed, serve it locally with
-
-```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
-```
-
-Open `http://127.0.0.1:8000`. This local build can run without an internet connection.
 
 To develop from source, use Node.js 24 LTS and npm. In this directory, run
 
@@ -79,5 +83,5 @@ React and TypeScript provide the workspace. PDF.js renders original pages beneat
 
 `src/model.ts` contains the shared quantity, pricing, comparison, sheet-pairing and aggregation functions. `src/io.ts` handles IndexedDB, PDFs and backup validation. `src/books.ts` implements workbook import and export. The sample geometry and rates are in `src/sampleLayout.ts`.
 
-Run `npm test` for the acceptance, PDF rendering and workspace integration tests. Run `npm run samples` to regenerate the sample rate sheets and client workbook.
+Run `npm test` for the acceptance, PDF rendering, account and workspace tests. The checkout test uses a mock. The separate `node scripts/check-supabase.mjs` integration check creates and deletes a temporary account on the linked Supabase project. It runs only when email confirmation is disabled. Run `npm run samples` to regenerate the sample rate sheets and client workbook.
 
