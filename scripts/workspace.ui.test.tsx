@@ -283,6 +283,45 @@ async function openDisposable(edit?: (proj: typeof p) => void) {
 }
 const clickButton = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name, exact: true }));
+test("UAE project settings persist through reload and backup without repricing the estimate", async () => {
+  const { copy } = await openDisposable();
+  try {
+    clickButton("Project settings · PKR");
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: "AE" },
+    });
+    expect((screen.getByLabelText("currency") as HTMLSelectElement).value).toBe(
+      "AED",
+    );
+    clickButton("Close dialog");
+    await waitFor(async () =>
+      expect((await getProject(copy.id))?.regionalSettings?.currency).toBe(
+        "AED",
+      ),
+    );
+    const restored = await validateProject(
+      JSON.parse(JSON.stringify(await getProject(copy.id))),
+    );
+    expect(restored.regionalSettings?.region).toBe("AE");
+    expect(restored.revs[0].rates).toEqual(copy.revs[0].rates);
+    expect(totals(restored.revs[1])).toBe(totals(copy.revs[1]));
+    cleanup();
+    render(<App />);
+    await screen.findByRole("button", { name: "Project settings · AED" });
+    clickButton("Reports");
+    expect(
+      screen.getByRole("heading", {
+        name: "Total proposed variation: AED 14,800.00",
+      }),
+    ).toBeTruthy();
+    clickButton("BOQ");
+    clickButton("Import rates");
+    clickButton("Edit current rates");
+    expect(screen.getAllByLabelText("Rate in AED").length).toBeGreaterThan(0);
+  } finally {
+    cleanup();
+  }
+});
 function checkMetric(label: string, amount: string) {
   if (label === "Total proposed variation") {
     expect(

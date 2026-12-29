@@ -128,26 +128,42 @@ test("canceling Google removes provider errors and preserves the checkout destin
   expect(readCallback()).toMatch(/email link/);
 });
 
-test("registration submits regional defaults and the workspace callback", async () => {
-  start();
-  auth.signUp.mockResolvedValue({ data: { session: null }, error: null });
-  fireEvent.click(screen.getByText("Create an account"));
-  fireEvent.change(screen.getByLabelText("Region"), {
-    target: { value: "UK" },
-  });
-  fireEvent.change(screen.getByLabelText("Email"), {
-    target: { value: identity.email },
-  });
-  fireEvent.change(screen.getByLabelText("Password"), {
-    target: { value: "example-password" },
-  });
-  fireEvent.click(screen.getByText("Sign up"));
-  await screen.findByText(/Check your email/);
-  expect(auth.signUp.mock.calls[0][0].options).toMatchObject({
-    data: { regionalSettings: { currency: "GBP", region: "UK" } },
-    emailRedirectTo: location.origin + "/workspace/",
-  });
-});
+test.each([
+  ["UK", "GBP"],
+  ["AE", "AED"],
+])(
+  "registration submits %s defaults and the workspace callback",
+  async (region, currency) => {
+    start();
+    auth.signUp.mockResolvedValue({ data: { session: null }, error: null });
+    fireEvent.click(screen.getByText("Create an account"));
+    fireEvent.change(screen.getByLabelText("Region"), {
+      target: { value: region },
+    });
+    expect((screen.getByLabelText("currency") as HTMLSelectElement).value).toBe(
+      currency,
+    );
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: identity.email },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "example-password" },
+    });
+    fireEvent.click(screen.getByText("Sign up"));
+    await screen.findByText(/Check your email/);
+    expect(auth.signUp.mock.calls[0][0].options).toMatchObject({
+      data: {
+        regionalSettings: {
+          currency,
+          region,
+          units: "metric",
+          terminology: "variation",
+        },
+      },
+      emailRedirectTo: location.origin + "/workspace/",
+    });
+  },
+);
 
 test("requesting a reset uses the allowed callback and never opens the app", async () => {
   start();

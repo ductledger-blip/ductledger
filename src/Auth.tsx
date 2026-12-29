@@ -109,7 +109,9 @@ export default function Auth() {
             history.replaceState(null, "", url);
           }
           const stored = result.data.user.user_metadata?.regionalSettings;
-          const defaults = validSettings(stored) ? stored : regionPreset("PK");
+          const defaults = validSettings(stored)
+            ? stored
+            : regionPreset(suggestedRegion(navigator.language));
           setAccountRegion(defaults);
           setPrefs(defaults);
           bindAccount(result.data.user.id);

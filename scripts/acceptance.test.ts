@@ -528,6 +528,8 @@ test("Fifty-duct revision exports eight resized lines, complete totals and separ
 
 import {
   regionPreset,
+  suggestedRegion,
+  validSettings,
   setProjectRegion,
   formatMoney,
   displayQuantity,
@@ -551,6 +553,7 @@ test("Region presets preserve geometry, entered rates and rounded line amounts",
     ["UK", "£112,266.00"],
     ["EU", "€112,266.00"],
     ["US", "$112,266.00"],
+    ["AE", "AED 112,266.00"],
     ["PK", "PKR 112,266"],
   ] as const) {
     setProjectRegion(regionPreset(region));
@@ -586,6 +589,46 @@ test("Region presets preserve geometry, entered rates and rounded line amounts",
     await wb.xlsx.load(await estimateBook(p, r, undefined, true));
     assert.ok(wb.getWorksheet("Change order summary"));
     assert.equal(wb.getWorksheet("Estimate")!.getCell("I2").value, "Length ft");
+  } finally {
+    setProjectRegion();
+  }
+});
+
+test("UAE estimates keep metric dimensions and export numeric AED prices and variations", async () => {
+  for (const locale of ["en-AE", "ar-AE"]) {
+    assert.equal(suggestedRegion(locale), "AE");
+  }
+  const project = newProject("UAE export", "Dubai");
+  project.regionalSettings = regionPreset("AE");
+  assert.deepEqual(project.regionalSettings, {
+    region: "AE",
+    currency: "AED",
+    units: "metric",
+    terminology: "variation",
+  });
+  assert.ok(validSettings(project.regionalSettings));
+  const a = fixture("A"),
+    b = fixture("B");
+  try {
+    setProjectRegion(project.regionalSettings);
+    assert.equal(formatMoney(0), "AED 0.00");
+    assert.equal(formatMoney(-1024.5), "AED -1,024.50");
+    assert.equal(formatMoney(12.3456, "AED", 12), "AED 12.3456");
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await estimateBook(project, b, a, true));
+    const estimate = book.getWorksheet("Estimate")!;
+    assert.equal(estimate.getCell("I2").value, "Length m");
+    assert.equal(estimate.getCell("Q2").value, "Rate AED");
+    assert.equal(estimate.getCell("R2").value, "Amount AED");
+    assert.equal(estimate.getCell("R3").value, 64800);
+    assert.equal(estimate.getCell("R3").numFmt, "#,##0.00");
+    assert.equal(
+      book.getWorksheet("BOQ")!.getCell("E2").value,
+      "Priced subtotal AED",
+    );
+    const summary = book.getWorksheet("Variation summary")!;
+    assert.equal(summary.getCell("B7").value, 14800);
+    assert.equal(summary.getCell("C7").value, "AED");
   } finally {
     setProjectRegion();
   }

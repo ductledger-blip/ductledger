@@ -8,7 +8,9 @@ DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The product
 
 The login and signup forms show **Continue with Google** when the Supabase Google provider is enabled. The Google web client sends users to `https://qljwlvaxacseppsrdyqf.supabase.co/auth/v1/callback`. Keep the client secret in Supabase. The browser exchanges a one-time code using PKCE at `/workspace/`. Open password reset links in the browser that requested them.
 
-Set the Supabase Site URL to `https://www.ductledger.site` and allow the exact `https://www.ductledger.site/workspace/` return URL. The Google web client uses the same site as its JavaScript origin. Keep Google's server callback on Supabase. The browser must start and finish the code exchange on the same origin.
+Set the Supabase Site URL to `https://www.ductledger.site` and allow only `https://www.ductledger.site/workspace/` as the return URL. The Google web client uses the same site as its JavaScript origin. Keep Google's server callback on Supabase. The browser must start and finish the code exchange on the same origin.
+
+Choose **United Arab Emirates (UAE)** in **Settings** for new projects or **Project settings** for the current project. The UAE preset uses AED, metric units and variation terminology. Amounts are shown with two decimal places. Changing currency keeps the numbers you entered. It does not apply an exchange rate.
 
 Old production bookmarks redirect to the same page on the custom domain before login. Browser storage is separate for each domain. To recover unsynced files on the original device, open `https://ductledger-qii6.vercel.app/workspace/?localRecovery=1` with the old session, then export a backup or let sync finish. Use the custom domain for new sign-ins.
 

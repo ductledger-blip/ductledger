@@ -1,5 +1,5 @@
-export type Region = "PK" | "UK" | "US" | "EU";
-export type Currency = "PKR" | "GBP" | "USD" | "EUR";
+export type Region = "PK" | "UK" | "US" | "EU" | "AE";
+export type Currency = "PKR" | "GBP" | "USD" | "EUR" | "AED";
 export type UnitSystem = "metric" | "imperial";
 export type Terminology = "variation" | "change-order";
 export interface RegionalSettings {
@@ -14,6 +14,7 @@ const currencies: Record<Region, Currency> = {
   UK: "GBP",
   US: "USD",
   EU: "EUR",
+  AE: "AED",
 };
 
 export function regionPreset(region: Region): RegionalSettings {
@@ -25,7 +26,13 @@ export function regionPreset(region: Region): RegionalSettings {
   };
 }
 
-const symbols = { GBP: "£", USD: "$", EUR: "€", PKR: "PKR" };
+const symbols: Record<Currency, string> = {
+  GBP: "£",
+  USD: "$",
+  EUR: "€",
+  PKR: "PKR",
+  AED: "AED",
+};
 export function moneyNumber(
   amount: number | null | undefined,
   currency: Currency = currentRegion.currency,
@@ -43,8 +50,8 @@ export function formatMoney(
   decimals = 2,
 ): string {
   if (amount == null) return "—";
-  if (currency === "PKR")
-    return "PKR " + moneyNumber(amount, currency, decimals);
+  if (currency === "PKR" || currency === "AED")
+    return currency + " " + moneyNumber(amount, currency, decimals);
   return (
     (amount < 0 ? "−" : "") +
     symbols[currency] +
@@ -54,7 +61,7 @@ export function formatMoney(
 export function suggestedRegion(locale: string): Region {
   const code = new Intl.Locale(locale).region;
   if (code === "GB") return "UK";
-  if (code === "US") return "US";
+  if (code === "US" || code === "AE") return code;
   return code &&
     "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE"
       .split(" ")

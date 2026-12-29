@@ -21,6 +21,7 @@ export function RegionalFields({
             UK: "United Kingdom",
             US: "United States",
             EU: "Europe (EUR)",
+            AE: "United Arab Emirates (UAE)",
           }).map(([id, label]) => (
             <option key={id} value={id}>
               {label}
@@ -37,7 +38,7 @@ export function RegionalFields({
             onChange={(e) => onChange({ ...value, [key]: e.target.value })}
           >
             {{
-              currency: ["GBP", "USD", "EUR", "PKR"],
+              currency: ["GBP", "USD", "EUR", "PKR", "AED"],
               units: ["metric", "imperial"],
               terminology: ["variation", "change-order"],
             }[key].map((v) => (
