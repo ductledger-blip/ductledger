@@ -4,7 +4,7 @@ A local-first HVAC takeoff and variation-pricing workspace for a single estimato
 
 ## Accounts and saved projects
 
-DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Project files stay in IndexedDB in the current browser, separated by account ID.
+DuctLedger signs in through Supabase project `qljwlvaxacseppsrdyqf`. The production site is `https://ductledger-qii6.vercel.app` and the email callback is `https://ductledger-qii6.vercel.app/workspace/`. Sign-in and session verification require internet access. The account stores regional preferences. Local copies stay in IndexedDB, separated by account ID. Users can save individual projects to private Supabase Storage.
 
 If a session from the previous deployment is still active in this browser, open **Previous workspace** to export backups. Create a new account and restore the backups there. The new service does not import previous passwords or project data.
 
@@ -68,7 +68,11 @@ The editor distinguishes m, m² and pc. Choose the commercial pricing unit delib
 
 **Populate client BOQ** reads a simple XLSX workbook, maps code and quantity columns and previews each destination cell. Confirming downloads a separate copy. Formula targets, duplicate or absent matches, merged targets and unsupported advanced workbook features block that write. The generated-workbook export remains available.
 
-Projects and PDF bytes are stored in IndexedDB. **Projects → Back up project** downloads a self-contained `.ductledger` file. **Restore backup** validates it before saving. If the project already exists, restoration makes a separate copy. Changing browser profile or origin requires restoring a backup.
+Projects and PDF bytes are stored in IndexedDB. **Projects → Back up project** downloads a self-contained `.ductledger` file. **Restore backup** validates it before saving. If the project already exists, restoration makes a separate copy. For a cloud copy, open **Projects → Cloud backups → Save to cloud**. This includes the original PDFs and all revisions. Each save creates a new backup. Sign in to the same account on another device and choose **Restore** to open a new local copy. Further edits save locally until the next manual backup. Delete cloud copies separately before removing your account.
+
+The private `ductledger-drawings` bucket accepts gzip backups up to 50 MB. The app also limits unpacked files to 256 MB. Storage policies check the authenticated user ID against both the folder and the file owner. Updates are disabled. The policy definitions are in `supabase/migrations`.
+
+The opt-in command `node --import tsx scripts/check-storage.ts` tests upload and restore with the sample PDFs. It creates two temporary accounts on the connected project, checks account isolation and removes the test data.
 
 ## Included files
 

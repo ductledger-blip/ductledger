@@ -1771,3 +1771,64 @@ td small {
 .run-bar strong {
   font-weight: 600;
 }
+
+.cloud-projects {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cloud-source {
+  border-radius: 8px;
+  background: #f2f7f2;
+  border: 1px solid var(--line);
+  padding: 16px;
+}
+.cloud-source strong {
+  font-size: 16px;
+}
+.cloud-projects p {
+  margin: 5px 0 12px;
+}
+.cloud-projects small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+}
+.cloud-heading, .cloud-projects li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cloud-heading {
+  margin-top: 18px;
+}
+.cloud-heading h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.cloud-projects .secondary {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.cloud-projects ul {
+  margin: 10px 0;
+  padding: 0;
+}
+.cloud-projects li {
+  border-top: 1px solid var(--line);
+  padding: 13px 0;
+}
+.cloud-projects li > div:first-child {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.cloud-projects [role="status"]:not(:empty) {
+  padding: 8px 10px;
+  background: #eef7e4;
+  border-radius: 6px;
+}
+.cloud-remove {
+  flex-basis: 100%;
+}

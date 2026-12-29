@@ -36,12 +36,16 @@ import {
   regionalText,
 } from "./region";
 import { RegionalFields } from "./RegionalFields";
-import { accountKey } from "./account";
+import { accountKey, accountId } from "./account";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { cloudBackups } from "./cloud";
+import { CloudProjects } from "./CloudProjects";
 import { allocateIds, runSettings } from "./runSettings";
 import { SymbolSearch } from "./SymbolSearch";
 import { Measurements } from "./Measurements";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Cloud,
   Layers3,
   Table2,
   GitCompareArrows,
@@ -134,7 +138,12 @@ function SheetThumb({ p, s }: { p: Project; s: Sheet }) {
     </div>
   );
 }
-export default function App() {
+export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
+  const cloud = useMemo(
+    () =>
+      cloudClient && accountId ? cloudBackups(cloudClient, accountId) : null,
+    [cloudClient],
+  );
   const [p, setP] = useState<Project | null>(null),
     [revId, setR] = useState(""),
     [sheetId, setS] = useState(""),
@@ -548,10 +557,17 @@ export default function App() {
           ))}
         </nav>
         <div className="topright">
-          <span className="localbadge">
-            <i />
-            Local workspace
-          </span>
+          {cloud ? (
+            <button className="localbadge" onClick={() => open("cloud")}>
+              <Cloud size={16} />
+              Cloud backups
+            </button>
+          ) : (
+            <span className="localbadge">
+              <i />
+              Local workspace
+            </span>
+          )}
           <button
             className="avatar"
             title="Workspace projects"
@@ -1069,8 +1085,34 @@ export default function App() {
           </button>
         </Modal>
       )}
+      {dialog === "cloud" && cloud && (
+        <CloudProjects
+          cloud={cloud}
+          project={p}
+          close={close}
+          restore={(copy) => {
+            // Never replace the working project or any frozen revision.
+            copy.id = uid();
+            copy.name += " (restored)";
+            const url = new URL(location.href);
+            for (const key of ["project", "revision", "item"])
+              url.searchParams.delete(key);
+            history.replaceState(null, "", url);
+            activate(copy);
+            notify("Cloud backup opened as a new project.");
+          }}
+        />
+      )}
       {dialog === "projects" && (
-        <Modal title="Local projects" close={close}>
+        <Modal title={cloud ? "Projects" : "Local projects"} close={close}>
+          {cloud && (
+            <div className="cloud-heading" style={{ margin: "0 0 14px" }}>
+              <h3>On this device</h3>
+              <button className="secondary" onClick={() => open("cloud")}>
+                <Cloud /> Cloud backups
+              </button>
+            </div>
+          )}
           <div className="projectlist">
             {list.map((v) => (
               <button key={v.id} onClick={() => activate(v, false, true)}>
@@ -1147,7 +1189,8 @@ export default function App() {
         >
           <p>
             Delete <strong>{p.name}</strong> and all its drawings, revisions and
-            measurements from this browser? This cannot be undone.
+            measurements from this browser? This cannot be undone. Cloud backups
+            will be kept.
           </p>
           <div className="formactions">
             <button

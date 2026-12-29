@@ -8,6 +8,7 @@ import {
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createAppClient, workspaceUrl } from "./supabase";
 import { hasPreviousSession, openPreviousSession } from "./previousSession";
+import { cloudBackups } from "./cloud";
 import { PasswordReset } from "./PasswordReset";
 import { accountId, bindAccount } from "./account";
 import "./auth.css";
@@ -184,7 +185,8 @@ export default function Auth() {
             <h2>Permanently delete your account?</h2>
             <p>
               You will lose access to this workspace. Project files remain on
-              this device. Back up or remove your projects first. Deleting your
+              this device. Download any cloud backups you want to keep and
+              remove them under Projects → Cloud backups first. Deleting your
               account does not cancel a Paddle subscription.
             </p>
             <form
@@ -198,6 +200,13 @@ export default function Auth() {
                 setBusy(true);
                 setMessage("");
                 try {
+                  const backups = await cloudBackups(client, accountId).list();
+                  if (backups.items.length) {
+                    setMessage(
+                      "Remove your cloud backups under Projects → Cloud backups before deleting your account.",
+                    );
+                    return;
+                  }
                   const { data, error } = await client.functions.invoke(
                     "rapid-function",
                     { body: { confirmEmail: email } },
@@ -247,7 +256,7 @@ export default function Auth() {
           </section>
         )}
         <Suspense fallback={<p>Opening workspace…</p>}>
-          <Workspace />
+          <Workspace cloudClient={previous ? undefined : client} />
         </Suspense>
       </>
     );
@@ -258,7 +267,7 @@ export default function Auth() {
       <p>
         {returnToPlans
           ? "Sign in to return to your selected plan."
-          : "Access your HVAC takeoff workspace. Projects are saved in this browser."}
+          : "Access your HVAC takeoff workspace. Projects save locally. You can also keep private cloud backups."}
       </p>
       <form
         onSubmit={async (e) => {
