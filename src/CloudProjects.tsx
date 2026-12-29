@@ -112,8 +112,8 @@ export function CloudProjects({ cloud, project, restore, close, sync }: Props) {
               </div>
               <p>
                 {sync.paused
-                  ? "New edits stay in this browser until you resume. Any upload already in progress may finish."
-                  : "After you edit a project, DuctLedger updates its private Supabase copy, including drawings, measurements, rates and revisions. Offline edits upload when you reconnect."}
+                  ? "Automatic uploads and downloads are paused in this browser. An upload already in progress may finish."
+                  : "Sign in on any device to open your latest synced project. The workspace checks for updates every 20 seconds while visible. Offline edits upload when you reconnect."}
               </p>
               {sync.problem && (
                 <div className="actionrow wrap">
@@ -130,6 +130,15 @@ export function CloudProjects({ cloud, project, restore, close, sync }: Props) {
                 </div>
               )}
             </>
+          )}
+          {sync?.remote.some(
+            (entry) => entry.id === project.id && entry.multiple,
+          ) && (
+            <p className="issue">
+              This project has multiple versions. The latest upload opens
+              automatically. You can restore an earlier version as a separate
+              project below.
+            </p>
           )}
           <p>Save a separate manual backup to keep this version.</p>
           <button

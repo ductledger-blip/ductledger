@@ -5,7 +5,7 @@ import {
   setAccountRegion,
   validSettings,
 } from "./region";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createAppClient, workspaceUrl } from "./supabase";
 import { hasPreviousSession, openPreviousSession } from "./previousSession";
 import { cloudBackups } from "./cloud";
@@ -19,6 +19,7 @@ const recoveryLink = new URLSearchParams(location.hash.slice(1));
 const client = previous ? openPreviousSession() : createAppClient();
 const Workspace = lazy(() => import("./App"));
 export default function Auth() {
+  const beforeLogout = useRef<(() => Promise<boolean>) | null>(null);
   const [user, setUser] = useState(""),
     [loading, setLoading] = useState(true),
     [signup, setSignup] = useState(
@@ -133,9 +134,34 @@ export default function Auth() {
             </>
           )}
           <button
+            disabled={busy}
             onClick={async () => {
-              const { error } = await client.auth.signOut({ scope: "local" });
-              if (error) setMessage(error.message);
+              setBusy(true);
+              try {
+                if (beforeLogout.current) {
+                  setMessage("Finishing cloud sync…");
+                  let timer: ReturnType<typeof setTimeout> | undefined;
+                  const synced = await Promise.race([
+                    beforeLogout.current().catch(() => false),
+                    new Promise<boolean>((resolve) => {
+                      timer = setTimeout(() => resolve(false), 12000);
+                    }),
+                  ]);
+                  clearTimeout(timer);
+                  setMessage("");
+                  if (
+                    !synced &&
+                    !window.confirm(
+                      "Some changes may still be waiting to sync. They will be available on other devices after this browser finishes uploading. Log out anyway?",
+                    )
+                  )
+                    return;
+                }
+                const { error } = await client.auth.signOut({ scope: "local" });
+                if (error) setMessage(error.message);
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             Log out
@@ -256,7 +282,10 @@ export default function Auth() {
           </section>
         )}
         <Suspense fallback={<p>Opening workspace…</p>}>
-          <Workspace cloudClient={previous ? undefined : client} />
+          <Workspace
+            cloudClient={previous ? undefined : client}
+            beforeLogout={beforeLogout}
+          />
         </Suspense>
       </>
     );
@@ -267,7 +296,7 @@ export default function Auth() {
       <p>
         {returnToPlans
           ? "Sign in to return to your selected plan."
-          : "Project edits save in this browser and sync automatically to private Supabase storage. You can pause sync in Cloud backups."}
+          : "Your latest synced project opens when you sign in. Drawings and edits save in this browser and sync to your private Supabase storage."}
       </p>
       <form
         onSubmit={async (e) => {

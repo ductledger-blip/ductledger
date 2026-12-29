@@ -2,6 +2,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -233,4 +234,77 @@ test("edits upload automatically, survive an offline reload, and respect pause a
   } finally {
     online.mockRestore();
   }
+});
+
+test("sign-in opens the latest automatic project and focus receives changes without restoring or uploading again", async () => {
+  const previous = newProject("Local only", "Hyderabad");
+  const first = newProject("First drawing", "Karachi");
+  const second = newProject("Second drawing", "Lahore");
+  await save(previous);
+  localStorage.setItem(accountKey("dl-active"), previous.id);
+  const files = new Map<string, ArrayBuffer>();
+  const api = {
+    list: vi.fn(async () => ({
+      data: [...files.keys()].reverse().map((path) => ({
+        name: path.split("/")[1],
+        created_at: new Date().toISOString(),
+      })),
+    })),
+    upload: vi.fn(async (path: string, data: ArrayBuffer) => {
+      files.set(path, data);
+      return { error: null };
+    }),
+    download: vi.fn(async (path: string) => ({
+      data: new Blob([files.get(path)!]),
+    })),
+    remove: async ([path]: string[]) => ({
+      data: files.delete(path) ? [{}] : [],
+    }),
+  };
+  const client = { storage: { from: () => api } } as any;
+  const writer = cloudBackups(client, owner);
+  await writer.upload(first, crypto.randomUUID());
+  const old = await writer.upload(second, crypto.randomUUID());
+  await writer.upload(previous);
+  const app = render(<App cloudClient={client} />);
+  await screen.findByText("Lahore", {}, { timeout: 4000 });
+  expect(localStorage.getItem(accountKey("dl-active"))).toBe(second.id);
+  expect(await getProject(second.id)).toEqual(second);
+  expect(await getProject(first.id)).toBeUndefined();
+  expect(api.download).toHaveBeenCalledTimes(1);
+  await writer.upload(
+    { ...second, location: "Islamabad" },
+    crypto.randomUUID(),
+  );
+  await writer.remove(old);
+  fireEvent(window, new Event("focus"));
+  await screen.findByText("Islamabad", {}, { timeout: 4000 });
+  expect((await getProject(second.id))?.location).toBe("Islamabad");
+  expect(localStorage.getItem(accountKey("dl-active"))).toBe(second.id);
+  expect(api.upload).toHaveBeenCalledTimes(4);
+  app.unmount();
+  const beforeLogout = { current: null as null | (() => Promise<boolean>) };
+  render(<App cloudClient={client} beforeLogout={beforeLogout} />);
+  await screen.findByText("Islamabad", {}, { timeout: 4000 });
+  expect(api.download).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  fireEvent.click(await screen.findByText("First drawing"));
+  await screen.findByText("Karachi", {}, { timeout: 4000 });
+  expect((await getProject(first.id))?.name).toBe(first.name);
+  expect(await getProject(previous.id)).toEqual(previous);
+  expect(api.upload).toHaveBeenCalledTimes(4);
+
+  fireEvent.click(screen.getByRole("button", { name: /Project settings/ }));
+  fireEvent.change(screen.getByLabelText("Region"), {
+    target: { value: "UK" },
+  });
+  await act(async () => {
+    expect(await beforeLogout.current!()).toBe(true);
+  });
+  expect(api.upload).toHaveBeenCalledTimes(5);
+  const latest = (await writer.list()).items[0];
+  expect(await writer.download(latest.key)).toMatchObject({
+    id: first.id,
+    regionalSettings: { region: "UK" },
+  });
 });

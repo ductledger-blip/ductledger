@@ -40,6 +40,7 @@ import { accountKey, accountId } from "./account";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cloudBackups } from "./cloud";
 import { useAutoSync } from "./useAutoSync";
+import type { CloudProject } from "./receive";
 import { CloudProjects } from "./CloudProjects";
 import { allocateIds, runSettings } from "./runSettings";
 import { SymbolSearch } from "./SymbolSearch";
@@ -72,6 +73,7 @@ import {
 } from "lucide-react";
 import {
   allProjects,
+  projects,
   getProject,
   deleteProject,
   save,
@@ -139,7 +141,13 @@ function SheetThumb({ p, s }: { p: Project; s: Sheet }) {
     </div>
   );
 }
-export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
+export default function App({
+  cloudClient,
+  beforeLogout,
+}: {
+  cloudClient?: SupabaseClient;
+  beforeLogout?: { current: (() => Promise<boolean>) | null };
+}) {
   const cloud = useMemo(
     () =>
       cloudClient && accountId ? cloudBackups(cloudClient, accountId) : null,
@@ -184,7 +192,19 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     restoreInput = useRef<HTMLInputElement>(null),
     timer = useRef<ReturnType<typeof setTimeout> | null>(null),
     saveQueue = useRef(Promise.resolve()),
-    serial = useRef(0);
+    serial = useRef(0),
+    preferLatest = useRef(false),
+    selection = useRef(0);
+  useEffect(() => {
+    if (!cloud || !beforeLogout) return;
+    beforeLogout.current = async () => {
+      await saveQueue.current;
+      return sync.finish.current();
+    };
+    return () => {
+      beforeLogout.current = null;
+    };
+  }, [beforeLogout, cloud, sync.finish]);
   const r = p?.revs.find((x) => x.id === revId) ?? p?.revs.at(-1),
     s = r?.sheets.find((x) => x.id === sheetId) ?? r?.sheets[0],
     item = r?.items.find((x) => x.id === itemId && x.sheet === s?.id),
@@ -195,22 +215,27 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     timer.current = setTimeout(() => M(""), 3500);
   }
   function close() {
+    selection.current++;
     D("");
     E("");
     CI(null);
   }
   function open(key: string) {
+    selection.current++;
     D(key);
     E("");
     V("");
     Z("");
-    if (key === "projects")
+    if (key === "projects") {
+      sync.check();
       saveQueue.current
         .then(() => allProjects())
         .then(List)
         .catch((e) => E(String(e)));
+    }
   }
   function persist(next: Project, requireExisting = true, edited = true) {
+    if (edited) preferLatest.current = false;
     const no = ++serial.current;
     Saved("Saving…");
     setP(next);
@@ -232,6 +257,7 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     mode: "open" | "create" | "edit" | "local" = "create",
     stored = false,
   ) {
+    preferLatest.current = false;
     const rr = stored
       ? (next.revs.find(
           (x) => x.id === localStorage.getItem(accountKey("dl-rev")),
@@ -268,12 +294,34 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
     }
     close();
   }
+  async function chooseProject(entry: CloudProject, local?: Project) {
+    const token = ++selection.current;
+    const active = () => token === selection.current;
+    const received = await sync.receive(entry, active);
+    if (!active()) return;
+    const next = received?.project ?? local;
+    if (!next) {
+      E(
+        "Could not open this cloud project. Check your connection and try again.",
+      );
+      sync.check();
+      return;
+    }
+    activate(next, "open");
+    if (received?.preserved)
+      notify("Previous work kept in Projects as a local copy.");
+    else if (!received)
+      notify("Opened the local version. Cloud changes will be checked again.");
+  }
   useEffect(() => {
+    if (!sync.ready) return;
     let live = true;
     const waiting = setTimeout(() => {
       if (live)
         LE(
-          "Still opening your workspace. If an older DuctLedger tab is open, close it to finish the update.",
+          cloud
+            ? "Opening your latest project. Close any older DuctLedger tabs if the update stalls."
+            : "Still opening your workspace. Close any older DuctLedger tabs to finish the update.",
         );
     }, 5000);
     (async () => {
@@ -284,12 +332,46 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
             localStorage.getItem(accountKey("dl-active"));
         const demo = link.get("sample") === "1";
         const savedProject = !demo && id ? await getProject(id) : undefined;
+        const linked = link.get("project");
+        const entry = linked
+          ? sync.remote.find((item) => item.id === linked)
+          : sync.remote[0];
+        const pending =
+          cloud &&
+          savedProject &&
+          (await projects.records()).some(
+            (row) => row.id === savedProject.id && row.pending,
+          );
+        const received =
+          !demo && !pending && entry && live
+            ? await sync.receive(entry, () => live)
+            : undefined;
         const next = demo
           ? await sampleTender()
-          : savedProject || newProject("My first tender", "");
+          : (received?.project ??
+            savedProject ??
+            newProject("My first tender", ""));
 
         if (live) {
-          activate(next, savedProject ? "open" : "local", !demo);
+          activate(
+            next,
+            received || savedProject ? "open" : "local",
+            !demo &&
+              (!received || (id === next.id && entry?.expected === entry?.key)),
+          );
+          preferLatest.current =
+            !!cloud &&
+            !demo &&
+            !linked &&
+            !pending &&
+            !received &&
+            !sync.paused;
+          if (received?.preserved)
+            notify("Previous work kept in Projects as a local copy.");
+          else if (received && entry?.multiple)
+            notify(
+              "Latest version opened. Other versions are in Cloud backups.",
+            );
           if (demo) {
             const url = new URL(location.href);
             url.searchParams.delete("sample");
@@ -318,7 +400,58 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
       clearTimeout(waiting);
       live = false;
     };
-  }, []);
+  }, [sync.ready]);
+
+  // Focus and periodic checks may bring in a newer version. Never interrupt a
+  // dialog, drawing gesture, local write, or an explicitly selected project.
+  const canReceive =
+    !!p &&
+    !busy &&
+    !dialog &&
+    !pending &&
+    !sync.pending &&
+    !sync.paused &&
+    saved === "Saved locally" &&
+    !points.length &&
+    tool === "Select";
+  useEffect(() => {
+    if (!canReceive || !p || !cloud) return;
+    const entry = preferLatest.current
+      ? sync.remote[0]
+      : sync.remote.find((value) => value.id === p.id);
+    if (!entry || entry.key === sync.currentKey) return;
+    let live = true;
+    const version = serial.current;
+    const active = () =>
+      live &&
+      version === serial.current &&
+      !document.activeElement?.matches(
+        "input, textarea, select, [contenteditable=true]",
+      );
+    if (active())
+      void sync.receive(entry, active).then((received) => {
+        if (!received || !active()) return;
+        const next = received.project;
+        const same = next.id === p.id;
+        activate(
+          next,
+          "open",
+          same && next.revs.at(-1)?.id === p.revs.at(-1)?.id,
+        );
+        if (same) setView(view);
+        notify(
+          received.preserved
+            ? "Previous work kept in Projects as a local copy."
+            : entry.multiple
+              ? "Latest version opened. Other versions are in Cloud backups."
+              : "Updated from another device.",
+        );
+      });
+    return () => {
+      live = false;
+    };
+  }, [sync.remote, canReceive, p?.id, view, cloud]);
+
   useEffect(() => {
     if (p) {
       localStorage.setItem(accountKey("dl-rev"), revId);
@@ -504,7 +637,12 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
       <div className="startup">
         <Mark />
         <h1>DuctLedger</h1>
-        <p>{loadErr || "Opening local workspace…"}</p>
+        <p>
+          {loadErr ||
+            (cloud
+              ? "Opening your latest project…"
+              : "Opening local workspace…")}
+        </p>
         {loadErr && <button onClick={() => location.reload()}>Retry</button>}
       </div>
     );
@@ -1142,26 +1280,53 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
         <Modal title={cloud ? "Projects" : "Local projects"} close={close}>
           {cloud && (
             <div className="cloud-heading" style={{ margin: "0 0 14px" }}>
-              <h3>On this device</h3>
+              <h3>{sync.paused ? "On this device" : "Your projects"}</h3>
               <button className="secondary" onClick={() => open("cloud")}>
                 <Cloud /> Cloud backups
               </button>
             </div>
           )}
+          {sync.reading && <p role="status">Opening cloud project…</p>}
           <div className="projectlist">
-            {list.map((v) => (
-              <button key={v.id} onClick={() => activate(v, "open")}>
-                <FolderOpen />
+            {sync.remote.map((entry) => (
+              <button
+                key={entry.id}
+                onClick={() =>
+                  chooseProject(
+                    entry,
+                    list.find((v) => v.id === entry.id),
+                  )
+                }
+              >
+                <Cloud />
                 <div>
-                  <b>{v.name}</b>
+                  <b>{entry.name}</b>
                   <small>
-                    {v.location} · {v.revs.length} revision
-                    {v.revs.length !== 1 ? "s" : ""}
+                    Cloud ·{" "}
+                    {entry.created
+                      ? new Date(entry.created).toLocaleString()
+                      : "Date unavailable"}
+                    {entry.multiple ? " · Other versions in Cloud backups" : ""}
                   </small>
                 </div>
-                {v.id === p.id && <Check size={15} />}
+                {entry.id === p.id && <Check size={15} />}
               </button>
             ))}
+            {list
+              .filter((v) => !sync.remote.some((entry) => entry.id === v.id))
+              .map((v) => (
+                <button key={v.id} onClick={() => activate(v, "open")}>
+                  <FolderOpen />
+                  <div>
+                    <b>{v.name}</b>
+                    <small>
+                      {v.location} · {v.revs.length} revision
+                      {v.revs.length !== 1 ? "s" : ""}
+                    </small>
+                  </div>
+                  {v.id === p.id && <Check size={15} />}
+                </button>
+              ))}
           </div>
           <div className="actionrow wrap">
             <button className="primary" onClick={() => open("newproject")}>
@@ -1225,7 +1390,8 @@ export default function App({ cloudClient }: { cloudClient?: SupabaseClient }) {
           <p>
             Delete <strong>{p.name}</strong> and all its drawings, revisions and
             measurements from this browser? This cannot be undone. Pending edits
-            may not upload. Existing cloud backups will be kept.
+            may not upload. Synced projects remain in the cloud and can open
+            again on sign-in.
           </p>
           <div className="formactions">
             <button

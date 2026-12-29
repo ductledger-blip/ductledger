@@ -6,10 +6,20 @@ export type SyncRecord = {
   pending?: string;
   key?: string;
   obsolete?: string[];
+  receivedAt?: string;
 };
 interface ProjectDB extends DBSchema {
   projects: { key: string; value: Project };
   sync: { key: string; value: SyncRecord };
+}
+
+function changedBaseline(stored: Project, incoming: Project) {
+  return stored.revs.some(
+    (baseline) =>
+      baseline.frozen &&
+      JSON.stringify(incoming.revs.find((rev) => rev.id === baseline.id)) !==
+        JSON.stringify(baseline),
+  );
 }
 
 export function openProjects(name: string) {
@@ -31,14 +41,10 @@ export function openProjects(name: string) {
       throw Error(
         "This project was deleted. Open another project to continue.",
       );
-    for (const baseline of stored?.revs.filter((v) => v.frozen) ?? []) {
-      const candidate = p.revs.find((v) => v.id === baseline.id);
-      if (JSON.stringify(candidate) !== JSON.stringify(baseline)) {
-        throw Error(
-          "The approved revision on this device has changed. Reopen the saved project before editing.",
-        );
-      }
-    }
+    if (stored && changedBaseline(stored, p))
+      throw Error(
+        "The approved revision on this device has changed. Reopen the saved project before editing.",
+      );
     // Store only a ticket alongside the edit. The PDFs stay in one place.
     if (enqueue) {
       const sync = tx.objectStore("sync");
@@ -80,15 +86,55 @@ export function openProjects(name: string) {
     if (previous && previous !== key)
       row.obsolete = [...(row.obsolete ?? []), previous];
     row.key = key;
+    delete row.receivedAt;
     await tx.store.put(row);
     await tx.done;
+  }
+
+  // Recheck the local version in the same transaction as the download write.
+  // A save, delete or newer pull during a slow download takes precedence.
+  async function receive(
+    project: Project,
+    key: string,
+    created: string,
+    expected: string | undefined,
+    active: () => boolean,
+  ) {
+    const tx = (await db).transaction(["projects", "sync"], "readwrite");
+    const sync = tx.objectStore("sync");
+    const projects = tx.objectStore("projects");
+    const row = await sync.get(project.id);
+    const stored = await projects.get(project.id);
+    if (!active() || row?.pending || row?.key !== expected) return;
+    if (row?.receivedAt && Date.parse(created) < Date.parse(row.receivedAt))
+      return;
+
+    // Keep any untracked local work and divergent approved revisions intact.
+    const preserved =
+      !!stored &&
+      ((!row?.key && JSON.stringify(stored) !== JSON.stringify(project)) ||
+        changedBaseline(stored, project));
+    if (preserved) {
+      await projects.add({
+        ...stored,
+        id: crypto.randomUUID(),
+        name: stored.name + " (local copy)",
+      });
+    }
+    await projects.put(project);
+    await sync.put({ ...row, id: project.id, key, receivedAt: created });
+    await tx.done;
+    return { project, preserved };
   }
 
   async function forget(key: string) {
     const tx = (await db).transaction("sync", "readwrite");
     for (const row of await tx.store.getAll()) {
       if (row.key !== key && !row.obsolete?.includes(key)) continue;
-      if (row.key === key) delete row.key;
+      if (row.key === key) {
+        delete row.key;
+        delete row.receivedAt;
+      }
       row.obsolete = row.obsolete?.filter((old) => old !== key);
       await tx.store.put(row);
     }
@@ -100,6 +146,7 @@ export function openProjects(name: string) {
     deleteProject,
     readPending,
     acknowledge,
+    receive,
     forget,
     getProject: async (id: string) => (await db).get("projects", id),
     allProjects: async () => (await db).getAll("projects"),

@@ -11,13 +11,25 @@ export const isAutomatic = (key: string) => key.startsWith("auto_");
 
 // Each upload is immutable. A second device can never silently replace a copy.
 // An encoded label lets the list show Unicode names without fetching PDFs.
-function fileName(name: string, ticket?: string) {
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const projectPrefix = new RegExp("^auto_v2_(" + uuid + ")_", "i");
+export function projectIdForKey(key: string) {
+  return projectPrefix.exec(key)?.[1];
+}
+
+function fileName(project: Project, ticket?: string) {
+  const { name, id: projectId } = project;
   const label = Array.from(name).slice(0, 85).join("");
   const encoded = btoa(String.fromCharCode(...new TextEncoder().encode(label)))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
-  const id = ticket ? "auto_" + ticket : crypto.randomUUID();
+  // New keys carry the stable project ID so checking for changes only
+  // downloads a listing. Old backups keep their existing names.
+  const prefix = new RegExp("^" + uuid + "$", "i").test(projectId)
+    ? "auto_v2_" + projectId + "_"
+    : "auto_";
+  const id = ticket ? prefix + ticket : crypto.randomUUID();
   return id + "_" + encoded + ".gz";
 }
 
@@ -25,6 +37,7 @@ function displayName(name: string) {
   try {
     const bytes = atob(
       name
+        .replace(projectPrefix, "")
         .replace(/^auto_/, "")
         .slice(37, -3)
         .replaceAll("-", "+")
@@ -50,9 +63,10 @@ export function cloudBackups(client: SupabaseClient, userId: string) {
   }
 
   return {
-    async list(offset = 0) {
+    async list(offset = 0, automaticOnly = false) {
       const { data, error } = await files.list(userId, {
         limit: pageSize + 1,
+        ...(automaticOnly ? { search: "auto_" } : {}),
         offset,
         sortBy: { column: "created_at", order: "desc" },
       });
@@ -81,7 +95,7 @@ export function cloudBackups(client: SupabaseClient, userId: string) {
         throw new BackupLimitError(
           "This backup exceeds 50 MB compressed. Use a local backup.",
         );
-      const key = fileName(project.name, ticket);
+      const key = fileName(project, ticket);
       const { error } = await files.upload(path(key), compressed, {
         contentType: "application/gzip",
         cacheControl: "0",

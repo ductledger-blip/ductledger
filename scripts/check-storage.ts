@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import { openProjects } from "../src/projectStore";
 import { syncChanges } from "../src/sync";
+import { projectReader } from "../src/receive";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
@@ -129,7 +130,38 @@ try {
   console.log(
     "Autosync recovered after interruption and kept the manual and second device copies",
   );
-  await a.store.remove(latest);
+  const checkSample = async (data: unknown) => {
+    const candidate = data as typeof p;
+    assert.equal(candidate.id, p.id);
+    assert.deepEqual(candidate.documents, p.documents);
+    return candidate;
+  };
+  const readerB = projectReader(second, fresh, checkSample);
+  const index = await readerB.list();
+  assert.equal(index.items.length, 1);
+  assert.equal(index.items[0].key, latest);
+  assert.ok(index.items[0].multiple);
+  const received = await readerB.open(index.items[0]);
+  assert.deepEqual(received?.project, JSON.parse(JSON.stringify(edited)));
+  const returned = { ...received!.project, location: "Second device replied" };
+  await second.save(returned, true, true);
+  assert.equal((await syncChanges(second, fresh)).problem, "");
+  const readerA = projectReader(first, a.store, checkSample);
+  const updated = (await readerA.list()).items[0];
+  assert.deepEqual((await readerA.open(updated))?.project, returned);
+  assert.equal((await first.allProjects()).length, 1);
+  assert.equal((await second.allProjects()).length, 1);
+  assert.equal(await first.readPending(p.id), undefined);
+  const empty = openProjects("fresh-login");
+  const readerC = projectReader(empty, fresh, checkSample);
+  const newest = (await readerC.list()).items[0];
+  assert.deepEqual((await readerC.open(newest))?.project, returned);
+  assert.deepEqual(await empty.getProject(p.id), returned);
+  assert.equal((await empty.allProjects()).length, 1);
+  console.log(
+    "Both sessions and a fresh login received the latest drawing with the same project ID",
+  );
+  await a.store.remove(updated.key);
   await fresh.remove(secondKey);
   const path = a.id + "/" + key;
   for (const client of [b.client, connect()]) {

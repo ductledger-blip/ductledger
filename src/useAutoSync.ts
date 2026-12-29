@@ -4,6 +4,8 @@ import type { CloudBackups } from "./cloud";
 import { projects } from "./io";
 import type { SyncRecord } from "./projectStore";
 import { syncChanges } from "./sync";
+import { useCloudList } from "./useCloudList";
+import type { CloudProject } from "./receive";
 
 const delay = 1800;
 const maxDelay = 12000;
@@ -13,17 +15,19 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
   const [paused, setPaused] = useState(
     () => localStorage.getItem(preference) === "1",
   );
+  const incoming = useCloudList(cloud, paused);
   const [online, setOnline] = useState(navigator.onLine !== false);
   const [records, setRecords] = useState<SyncRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState(false);
   const [problem, setProblem] = useState("");
   const schedule = useRef((_now = false) => {});
+  const finish = useRef(async () => true);
 
   useEffect(() => {
     if (!cloud) return;
     let alive = true,
-      running = false,
+      running: Promise<void> | undefined,
       queuedAt = 0,
       attempts = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -36,9 +40,11 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
       if (alive) setRecords(rows);
       return rows;
     }
-    async function flush() {
-      if (running || !alive) return;
-      running = true;
+    function flush() {
+      if (!alive) return;
+      return (running ??= uploadBatch());
+    }
+    async function uploadBatch() {
       queuedAt = 0;
       let retry = false;
       try {
@@ -53,6 +59,7 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
           retry = result.retry;
           if (alive) setProblem(result.problem);
           const latest = await refresh();
+          if (alive && !result.problem) incoming.refresh.current();
           if (!result.problem && latest.some((row) => row.pending))
             queuedAt ||= Date.now();
         } else setProblem("");
@@ -61,7 +68,7 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
         if (alive)
           setProblem("Cloud sync interrupted. Retrying automatically.");
       } finally {
-        running = false;
+        running = undefined;
         if (alive) {
           setBusy(false);
           setQueued(!!queuedAt);
@@ -104,6 +111,14 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
         setPaused(localStorage.getItem(preference) === "1");
     }
     schedule.current = plan;
+    finish.current = async () => {
+      // Include edits made during an earlier upload and bypass the debounce
+      // while the user still has a valid session.
+      if (running) await running;
+      clearTimeout(timer);
+      await flush();
+      return !(await projects.records()).some((row) => row.pending);
+    };
     window.addEventListener("online", connection);
     window.addEventListener("offline", connection);
     window.addEventListener("storage", preferenceChanged);
@@ -121,36 +136,55 @@ export function useAutoSync(cloud: CloudBackups | null, id?: string) {
 
   const row = records.find((row) => row.id === id);
   const pending = queued || records.some((row) => row.pending);
+  const issue = problem || incoming.issue;
   const status = paused
     ? "Cloud sync paused"
     : !online
       ? "Offline · Saved locally"
-      : busy
-        ? "Syncing to cloud…"
-        : problem
-          ? "Cloud sync needs attention"
-          : pending
-            ? "Cloud sync pending"
-            : row?.key
-              ? "Synced to cloud"
-              : "Auto-sync on · Saved locally";
+      : incoming.reading
+        ? "Receiving cloud changes…"
+        : busy
+          ? "Syncing to cloud…"
+          : issue
+            ? "Cloud sync needs attention"
+            : pending
+              ? "Cloud sync pending"
+              : row?.key
+                ? "Synced to cloud"
+                : "Auto-sync on · Saved locally";
   return {
     status,
-    busy,
+    busy: busy || incoming.reading,
+    reading: incoming.reading,
     paused,
-    problem: online && !paused ? problem : "",
+    ready: incoming.ready,
+    remote: incoming.items,
+    currentKey: row?.key,
+    pending: !!row?.pending || queued,
+    check: () => incoming.refresh.current(),
+    async receive(entry: CloudProject, active: () => boolean) {
+      const result = await incoming.receive(entry, active);
+      if (result && active()) setRecords(await projects.records());
+      return result;
+    },
+    problem: online && !paused ? issue : "",
     keys: records
       .map((row) => row.key)
       .filter(Boolean)
       .join(","),
     queue: () => schedule.current(),
-    retry: () => schedule.current(true),
+    finish,
+    retry() {
+      schedule.current(true);
+      incoming.refresh.current();
+    },
     toggle() {
       localStorage.setItem(preference, paused ? "0" : "1");
       setPaused(!paused);
     },
     async removed(key: string) {
       await projects.forget(key);
+      incoming.refresh.current();
       setRecords(await projects.records());
     },
   };
