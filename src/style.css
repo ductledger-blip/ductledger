@@ -1,5 +1,6 @@
 @import url("/fonts/fonts.css");
 :root {
+  scrollbar-gutter: stable;
   font-family: "Inter", Arial, sans-serif;
   font-weight: 400;
   color: #233b32;
@@ -143,7 +144,7 @@ footer span,
 .localbadge,
 .keyrow,
 .drawingheading,
-.drawingheading > div,
+.drawing-title,
 .canvas-meta,
 .canvas-meta > span,
 .canvas-meta button,
@@ -534,6 +535,7 @@ footer i {
   transform: rotate(45deg);
 }
 .drawingview {
+  container-type: inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -547,12 +549,13 @@ footer i {
   font-size: 13px;
   font-weight: 450;
 }
-.drawingheading > div {
+.drawing-title {
+  min-width: 0;
   gap: 9px;
   white-space: nowrap;
   overflow: hidden;
 }
-.drawingheading > div > span:last-child {
+.drawing-title > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   color: #526154;
@@ -1740,8 +1743,7 @@ td small {
 }
 
 .takeoff-actions,
-.guided-steps,
-.run-bar {
+.guided-steps {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1764,19 +1766,67 @@ td small {
 .guided-steps {
   margin: 6px 0;
 }
-.run-bar {
-  background: #eff5e8;
-  border-bottom: 1px solid var(--line);
-  padding: 6px 10px;
-  font-size: 13px;
-}
-.run-bar label {
+/* Keep all tools in the same fixed-height header. The PDF fits the space
+   below it, so adding even one wrapped line would move measured points. */
+.run-bar,
+.run-bar label,
+.run-bar button {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  white-space: nowrap;
 }
-.run-bar strong {
-  font-weight: 600;
+.drawingheading:has(.run-bar) .drawing-title {
+  flex: none;
+  max-width: 24%;
+}
+.run-bar {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 12px;
+  gap: 10px;
+}
+.run-bar label,
+.run-bar button {
+  flex: none;
+}
+.run-bar input {
+  margin: 0;
+  accent-color: var(--green);
+}
+.run-bar button {
+  background: #eff5e8;
+}
+.run-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (max-width: 650px) {
+  .run-bar button span {
+    display: none;
+  }
+  .run-bar button {
+    padding: 5px 7px;
+  }
+}
+@container (max-width: 480px) {
+  .drawingheading:has(.run-bar) .drawing-title,
+  .run-summary,
+  .toolgroup button span {
+    display: none;
+  }
+  .run-bar {
+    margin: 0;
+  }
+}
+@container (max-width: 370px) {
+  .run-bar .long-label {
+    display: none;
+  }
+  .drawhint {
+    height: 38px;
+    flex: none;
+  }
 }
 
 .cloud-projects {

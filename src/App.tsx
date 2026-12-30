@@ -45,7 +45,7 @@ import { CloudProjects } from "./CloudProjects";
 import { allocateIds, runSettings } from "./runSettings";
 import { SymbolSearch } from "./SymbolSearch";
 import { Measurements } from "./Measurements";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Cloud,
   Layers3,
@@ -110,6 +110,23 @@ const viewNames = {
   Reports: "Variation reports",
 };
 type View = keyof typeof viewNames;
+// Saving the first run must not collapse the steps and move the drawing.
+function ProjectSteps({
+  initiallyOpen,
+  children,
+}: {
+  initiallyOpen: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Project steps</summary>
+      <div className="guided-steps">{children}</div>
+    </details>
+  );
+}
+
 function SheetThumb({ p, s }: { p: Project; s: Sheet }) {
   const [url, setUrl] = useState("");
   const sample =
@@ -800,39 +817,39 @@ export default function App({
         {view === "Takeoff" && (
           <div className="takeoff-actions">
             {!p.sample && !r.frozen && (
-              <details open={!r.items.length || undefined}>
-                <summary>Project steps</summary>
-                <div className="guided-steps">
-                  <button onClick={() => upload.current?.click()}>
-                    Upload drawing
-                  </button>
-                  <button disabled={!s} onClick={() => open("calibration")}>
-                    Calibrate
-                  </button>
-                  <button
-                    disabled={!s}
-                    onClick={() =>
-                      s?.scale ? setTool("Measure") : open("calibration")
-                    }
-                  >
-                    Measure duct
-                  </button>
-                  <button
-                    disabled={!r.items.length}
-                    onClick={() => {
-                      const target =
-                        r.items.find((i) => calculate(i, r).amount === null) ??
-                        item ??
-                        r.items[0];
-                      go(target.id);
-                      requestPrice((n) => n + 1);
-                    }}
-                  >
-                    Price item
-                  </button>
-                  <button onClick={() => open("export")}>Export</button>
-                </div>
-              </details>
+              <ProjectSteps
+                key={p.id + ":" + r.id}
+                initiallyOpen={!r.items.length}
+              >
+                <button onClick={() => upload.current?.click()}>
+                  Upload drawing
+                </button>
+                <button disabled={!s} onClick={() => open("calibration")}>
+                  Calibrate
+                </button>
+                <button
+                  disabled={!s}
+                  onClick={() =>
+                    s?.scale ? setTool("Measure") : open("calibration")
+                  }
+                >
+                  Measure duct
+                </button>
+                <button
+                  disabled={!r.items.length}
+                  onClick={() => {
+                    const target =
+                      r.items.find((i) => calculate(i, r).amount === null) ??
+                      item ??
+                      r.items[0];
+                    go(target.id);
+                    requestPrice((n) => n + 1);
+                  }}
+                >
+                  Price item
+                </button>
+                <button onClick={() => open("export")}>Export</button>
+              </ProjectSteps>
             )}
             {s && (
               <>

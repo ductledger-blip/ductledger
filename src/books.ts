@@ -12,6 +12,7 @@ import Papa from "papaparse";
 import { measurementValues } from "./geometry";
 import {
   finalChecks,
+  piece,
   confirmed,
   reviewTotals,
   variationHeadline,
@@ -243,6 +244,9 @@ function estimateWorkbook(
     r.items.map((i) => {
       const c = calculate(i, r),
         s = r.sheets.find((x) => x.id === i.sheet)!;
+      // Older projects and presets keep defaults for inactive shape fields.
+      const circular = i.kind === "Circular duct";
+      const rectangular = !circular && !piece(i.kind);
       return [
         i.id,
         s.number,
@@ -253,9 +257,9 @@ function estimateWorkbook(
         i.spec,
         i.code,
         shown(c.length, "length"),
-        shown(i.width, "size"),
-        shown(i.height, "size"),
-        shown(i.diameter, "size"),
+        rectangular ? shown(i.width, "size") : null,
+        rectangular ? shown(i.height, "size") : null,
+        circular ? shown(i.diameter, "size") : null,
         c.net,
         i.waste,
         c.quantity,

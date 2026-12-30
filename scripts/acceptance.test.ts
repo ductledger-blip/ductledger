@@ -8,6 +8,7 @@ import {
   changes,
   exceptions,
   newProject,
+  newItem,
   presetSettings,
   totals,
   type Rev,
@@ -590,6 +591,62 @@ test("Region presets preserve geometry, entered rates and rounded line amounts",
     await wb.xlsx.load(await estimateBook(p, r, undefined, true));
     assert.ok(wb.getWorksheet("Change order summary"));
     assert.equal(wb.getWorksheet("Estimate")!.getCell("I2").value, "Length ft");
+  } finally {
+    setProjectRegion();
+  }
+});
+
+test("Estimate XLSX and CSV omit dimensions that do not apply to the item", async () => {
+  const { default: Papa } = await import("papaparse");
+  const project = newProject("Duct dimensions", "Dubai");
+  project.regionalSettings = regionPreset("AE");
+  const revision = fixture("B");
+  const sheet = revision.sheets[0];
+  // Existing projects can contain a default value for every dimension.
+  const shapes = [
+    "Rectangular duct",
+    "Circular duct",
+    "Vertical riser",
+    "Elbow",
+  ] as const;
+  revision.items = shapes.map((kind, index) => ({
+    ...newItem("QA-" + index, sheet, kind, [
+      [30, 60],
+      [130, 60],
+    ]),
+    width: 800,
+    height: 400,
+    diameter: 300,
+  }));
+  const before = structuredClone(revision);
+  const expected = [
+    [800, 400, null],
+    [null, null, 300],
+    [800, 400, null],
+    [null, null, null],
+  ];
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await estimateBook(project, revision, undefined, true));
+    const estimate = wb.getWorksheet("Estimate")!;
+    const csv = Papa.parse<Record<string, string>>(
+      estimateCsv(project, revision, undefined, true, "Estimate"),
+      { header: true },
+    );
+    assert.equal(csv.data.length, expected.length);
+    expected.forEach((sizes, index) => {
+      assert.deepEqual(
+        ["J", "K", "L"].map((col) => estimate.getCell(col + (index + 3)).value),
+        sizes,
+      );
+      assert.deepEqual(
+        ["Width mm", "Height mm", "Diameter mm"].map(
+          (key) => csv.data[index][key],
+        ),
+        sizes.map((value) => String(value ?? "")),
+      );
+    });
+    assert.deepEqual(revision, before);
   } finally {
     setProjectRegion();
   }

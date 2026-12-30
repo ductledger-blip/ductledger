@@ -400,15 +400,8 @@ test("Evidence on a physically reordered revised PDF renders the paired old and 
     target: { value: "*" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Review evidence" }));
-  await waitFor(
-    () =>
-      expect(
-        screen
-          .getByRole("button", { name: "Confirm" })
-          .hasAttribute("disabled"),
-      ).toBe(false),
-    { timeout: 6000 },
-  );
+  const confirm = await screen.findByRole("button", { name: "Confirm" });
+  await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
   for (const [rev, n] of [
     ["A", 1],
     ["B", 2],

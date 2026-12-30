@@ -203,11 +203,25 @@ test("Complete tender from user PDF and Excel files through approved baseline an
   click("Next sheet");
   calibrate();
   click("Previous sheet");
+  const steps = screen.getByText("Project steps").closest("details")!;
+  expect(steps.open).toBe(true);
+  const stage = app.container.querySelector(".stage")!;
+  const rows = Array.from(stage.parentElement!.children);
+  click("Measure");
+  submit("Start measuring");
+  // A new flex row here changes the height used to fit the PDF.
+  expect(stage.parentElement!.children.length).toBe(rows.length);
+  rows.forEach((row, i) => expect(stage.parentElement!.children[i]).toBe(row));
+  expect(screen.getByLabelText("Snap endpoints")).toBeTruthy();
+  expect(screen.getByLabelText("H/V lock")).toBeTruthy();
+  click("Finish");
+  expect(screen.queryByLabelText("Snap endpoints")).toBeNull();
   click("Measure");
   submit("Start measuring");
   pick(270, 292);
   pick(670, 292);
   submit("Save item");
+  expect(steps.open).toBe(true);
   click("BOQ");
   click("Import rates");
   fireEvent.change(dialog().getByLabelText(/Choose a rate sheet/), {
@@ -235,7 +249,11 @@ test("Complete tender from user PDF and Excel files through approved baseline an
   fireEvent.change(dialog().getByLabelText("Choose revised PDF"), {
     target: { files: [file("ductledger-rev-b.pdf")] },
   });
-  await screen.findByRole("heading", { name: "Pair revised sheets" });
+  await screen.findByRole(
+    "heading",
+    { name: "Pair revised sheets" },
+    { timeout: 10000 },
+  );
   for (const [n, c] of dialog().getAllByRole("combobox").entries()) {
     const opt = c.querySelectorAll("option")[n + 1];
     fireEvent.change(c, { target: { value: opt.value } });

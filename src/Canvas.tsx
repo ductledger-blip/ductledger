@@ -13,6 +13,7 @@ import type { runSettings } from "./runSettings";
 import { useEffect, useState, useRef } from "react";
 import {
   MousePointer2,
+  Settings2,
   Hand,
   Ruler,
   MessageSquarePlus,
@@ -247,10 +248,31 @@ export function DrawingCanvas({
   }
   const items = r.items.filter((i) => i.sheet === s.id);
   const position = r.sheets.indexOf(s);
+  const size = repeat
+    ? (repeat.kind === "Circular duct"
+        ? "Ø" + dimensionText(shown(repeat.diameter, "size"))
+        : dimensionText(shown(repeat.width, "size")) +
+          " × " +
+          dimensionText(shown(repeat.height, "size"))) +
+      " " +
+      unitLabel("size")
+    : "";
+  const details = repeat
+    ? [
+        repeat.system,
+        repeat.spec,
+        repeat.waste + "% waste",
+        repeat.pricingUnit,
+        repeat.code || "Unmapped",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const summary = repeat ? [repeat.kind, size, details].join(" · ") : undefined;
   return (
     <section className="drawingview">
       <div className="drawingheading">
-        <div>
+        <div className="drawing-title">
           <span className="drawing-symbol">
             <Layers size={16} />
           </span>
@@ -258,54 +280,57 @@ export function DrawingCanvas({
           <span className="slash">/</span>
           <span>{s.name}</span>
         </div>
+        {tool === "Measure" && (
+          <div className="run-bar">
+            {repeat && (
+              <>
+                <span className="run-summary" title={summary}>
+                  <strong>{size}</strong> · {details}
+                </span>
+                <button
+                  aria-label="Change settings"
+                  title={summary}
+                  onClick={editSettings}
+                >
+                  <Settings2 size={15} />
+                  <span>Change settings</span>
+                </button>
+              </>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                aria-label="Snap endpoints"
+                checked={snap}
+                onChange={(e) => {
+                  setSnap(e.target.checked);
+                  setMarker(null);
+                }}
+              />
+              <span>
+                Snap<span className="long-label"> endpoints</span>
+              </span>
+            </label>
+            {!onePoint && (
+              <label>
+                <input
+                  type="checkbox"
+                  aria-label="H/V lock"
+                  checked={locked}
+                  onChange={(e) => setLocked(e.target.checked)}
+                />
+                <span>
+                  H/V<span className="long-label"> lock</span>
+                </span>
+              </label>
+            )}
+            <button onClick={() => setTool("Select")}>Finish</button>
+          </div>
+        )}
         <IconButton title="Expand drawing workspace" onClick={wide}>
           <Maximize />
         </IconButton>
       </div>
-      {tool === "Measure" && (
-        <div className="run-bar">
-          {repeat && (
-            <>
-              <strong>
-                {repeat.kind} ·{" "}
-                {repeat.diameter && repeat.kind === "Circular duct"
-                  ? "Ø" + dimensionText(shown(repeat.diameter, "size"))
-                  : dimensionText(shown(repeat.width, "size")) +
-                    " × " +
-                    dimensionText(shown(repeat.height, "size"))}{" "}
-                {unitLabel("size")}
-              </strong>
-              <span>
-                {repeat.system} · {repeat.spec} · {repeat.waste}% waste ·{" "}
-                {repeat.pricingUnit} · {repeat.code || "Unmapped"}
-              </span>
-              <button onClick={editSettings}>Change settings</button>
-            </>
-          )}
-          <label>
-            <input
-              type="checkbox"
-              checked={snap}
-              onChange={(e) => {
-                setSnap(e.target.checked);
-                setMarker(null);
-              }}
-            />
-            Snap endpoints
-          </label>
-          {!onePoint && (
-            <label>
-              <input
-                type="checkbox"
-                checked={locked}
-                onChange={(e) => setLocked(e.target.checked)}
-              />
-              H/V lock
-            </label>
-          )}
-          <button onClick={() => setTool("Select")}>Finish</button>
-        </div>
-      )}
       <div
         ref={stage}
         className={"stage tool-" + tool.toLowerCase()}
@@ -595,6 +620,7 @@ export function DrawingCanvas({
               className={tool === t ? "on" : ""}
               disabled={r.frozen && ["Measure", "Query"].includes(t)}
               onClick={() => setTool(t)}
+              aria-label={t}
               title={t}
             >
               <Icon size={17} />
